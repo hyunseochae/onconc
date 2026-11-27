@@ -1,0 +1,58 @@
+{
+  "p01_strategy.pdf": {
+    "paper_id": "p01",
+    "type": "strategy",
+    "short_cite": "Yang et al. (2022)",
+    "title": "The science of YouTube: What factors influence user engagement with online science videos?",
+    "venue": "PLOS ONE",
+    "year": 2022
+  },
+  "p02_strategy.pdf": {
+    "paper_id": "p02",
+    "type": "strategy",
+    "short_cite": "Ulusoy et al. (2024)",
+    "title": "Breaking the Fifth Wall: Two Studies of the Effects of Observing Interpersonal Communication with Content Creators on YouTube",
+    "venue": "Behavioral Sciences",
+    "year": 2024
+  },
+  "p03_strategy.pdf": {
+    "paper_id": "p03",
+    "type": "strategy",
+    "short_cite": "Su et al. (2023)",
+    "title": "Exploring the Characteristics of YouTubers and Their Influence on Viewers' Purchase Intention: A Viewers' Pseudo-Social Interaction Perspective",
+    "venue": "Sustainability",
+    "year": 2023
+  },
+  "p04_strategy.pdf": {
+    "paper_id": "p04",
+    "type": "strategy",
+    "short_cite": "Meng et al. (2026)",
+    "title": "How can one integrate the story of a narrator into a short travel video? Analyzing creative reasoning through the lens of narrative transportation theory",
+    "venue": "Frontiers in Communication",
+    "year": 2026
+  },
+  "p06_risk.pdf": {
+    "paper_id": "p06",
+    "type": "risk",
+    "short_cite": "Brady et al. (2021)",
+    "title": "How social learning amplifies moral outrage expression in online social networks",
+    "venue": "Science Advances",
+    "year": 2021
+  },
+  "p08_risk.pdf": {
+    "paper_id": "p08",
+    "type": "risk",
+    "short_cite": "Gruber et al. (2020)",
+    "title": "What drives people to participate in online firestorms?",
+    "venue": "Online Information Review",
+    "year": 2020
+  },
+  "p09_risk.pdf": {
+    "paper_id": "p09",
+    "type": "risk",
+    "short_cite": "Mall et al. (2024)",
+    "title": "Politics on YouTube: Detecting Online Group Polarization Based on News Videos' Comments",
+    "venue": "SAGE Open",
+    "year": 2024
+  }
+}

@@ -20,6 +20,11 @@ Pillow>=10.4.0
 # PDF (촬영 대본 다운로드)
 reportlab>=4.2.0
 
+# RAG (논문 근거 대본)
+pypdf>=5.0.0
+numpy>=1.26.0
+tiktoken>=0.7.0
+
 # Testing
 pytest>=8.3.0
 pytest-asyncio>=0.24.0

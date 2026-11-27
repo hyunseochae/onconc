@@ -89,6 +89,7 @@ class ShootingScript(BaseModel):
     pre_shoot_checklist: list[str] = Field(default_factory=list)
     model_used: Optional[str] = None
     is_mock: bool = False
+    references: list[str] = Field(default_factory=list, description="RAG 근거 논문 목록 (RAG 대본일 때만)")
 
 
 class ShootingScriptScene(BaseModel):
@@ -102,6 +103,7 @@ class ShootingScriptScene(BaseModel):
     narration: str
     caption: str
     risk_note: Optional[str] = None
+    citations: list[str] = Field(default_factory=list, description="장면 근거 인용 라벨 (예: Yang et al. (2022), p.10)")
 
 
 ShootingScript.model_rebuild()

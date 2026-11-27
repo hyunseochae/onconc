@@ -167,6 +167,9 @@ def _scene_card(scene: ShootingScriptScene, styles: dict[str, ParagraphStyle], c
             ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
         ]))
         text_cell.append(risk_box)
+    if scene.citations:
+        text_cell.append(Spacer(1, 1.5 * mm))
+        text_cell.append(_p("근거: " + " · ".join(scene.citations), styles["small"]))
 
     body = Table([[image_cell, text_cell]], colWidths=[img_w + 6 * mm, text_w])
     body.setStyle(TableStyle([
@@ -264,6 +267,12 @@ def render_shooting_script_pdf(script: ShootingScript) -> bytes:
         story += [
             Spacer(1, 2 * mm),
             KeepTogether([_bullet_box("촬영 전 체크리스트", script.pre_shoot_checklist, styles, width)]),
+        ]
+
+    if script.references:
+        story += [
+            Spacer(1, 4 * mm),
+            KeepTogether([_bullet_box("참고 논문 (연구 맥락이 다를 수 있어 방향 참고용으로만 사용)", script.references, styles, width, accent=MUTED)]),
         ]
 
     footer_note = (

@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from backend.app.job_manager import job_manager
-from backend.app.routes import analyze, recommend, shooting_script, titles, trends
+from backend.app.routes import analyze, rag_script, recommend, shooting_script, titles, trends
 from backend.graph.config import config
 from backend.services.storage import ensure_media_root
 
@@ -43,6 +43,7 @@ def create_app() -> FastAPI:
     app.include_router(analyze.router)
     app.include_router(titles.router)
     app.include_router(shooting_script.router)
+    app.include_router(rag_script.router)
 
     @app.get("/api/health", tags=["health"])
     async def health_check() -> dict[str, object]:
