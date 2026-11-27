@@ -18,6 +18,8 @@
       "timecode": "00:00 - 00:15",
       "purpose": "훅",
       "narration": "지금 들리는 두 키보드 소리 중 하나는 20만 원대, 하나는 3만 원대입니다. 이 제품만 쓰면 작업 효율이 무조건 100% 올라간다는 후기도 많았는데, 직접 써보고 진짜 가성비 1위를 가려봤습니다.",
+      "subtitle_text": "20만 원 vs 3만 원 블라인드 타건 테스트! 진짜 가성비 1위는?",
+      "reference_frame_url": "/media/sample_vid_01/frames/frame_001.jpg",
       "shooting_guide": "제품 로고를 가린 채 두 키보드 타건 손 클로즈업 교차 촬영",
       "editing_guide": "오디오 파형 오버레이 + '3만원 vs 20만원' 상단 배지 + 2초 간격 컷 전환",
       "benchmark_reference": "0~12초 블라인드 비교 선공개 구조"
@@ -27,6 +29,8 @@
       "timecode": "00:15 - 03:10",
       "purpose": "전개",
       "narration": "첫 번째 제품은 카페에서 쓰기 좋을 만큼 조용하지만 키캡 마감이 아쉽습니다. 제품 링크는 더보기란에 올려뒀으니 바로 확인해 보세요.",
+      "subtitle_text": "카페 저소음 통과! 하지만 키캡 마감은 체크 필수",
+      "reference_frame_url": "/media/sample_vid_01/frames/frame_003.jpg",
       "shooting_guide": "카페 야외 테이블 촬영 인서트 + 데스크탑 정면 비교 샷",
       "editing_guide": "화면 우측 스펙 비교 표 + 단점 키워드 빨간 강조 자막",
       "benchmark_reference": "표 오버레이 + 단점 1개 필수 배치"
@@ -36,6 +40,8 @@
       "timecode": "03:10 - 04:30",
       "purpose": "CTA",
       "narration": "휴대성 중심이면 A, 타건감 중심이면 B를 추천드립니다. 여러분이 써본 가성비 키보드도 댓글로 추천해 주세요!",
+      "subtitle_text": "휴대성=A / 타건감=B · 여러분의 인생 키보드는?",
+      "reference_frame_url": "/media/sample_vid_01/frames/frame_004.jpg",
       "shooting_guide": "바스트 샷 정면 응시, 3개 제품을 손으로 가리키며 마무리",
       "editing_guide": "3분할 최종 요약 카드 + 엔드스크린 연결",
       "benchmark_reference": "상황별 추천 정리 + 댓글 참여 유도"

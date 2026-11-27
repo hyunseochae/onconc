@@ -31,7 +31,7 @@ export function RiskReportPanel({ report }: RiskReportPanelProps) {
   return (
     <section className="card">
       <div className="card-title">
-        <h2>7단계. 위험 요소 / 나락 사전 감지 리포트</h2>
+        <h2>3. 분석 리포트 — 위험 요소 / 나락 사전 감지 리포트</h2>
         <span className={`badge badge-${report.risk_level}`}>
           {LEVEL_LABEL[report.risk_level]}
         </span>

@@ -57,6 +57,10 @@ class _AnalysisLLMOutput(BaseModel):
         description="핵심 구간 3~4개로 간결하게 요약",
     )
     editing_patterns: list[str] = Field(default_factory=list, description="핵심 편집 패턴 3~4개")
+    trend_relations: list[str] = Field(
+        default_factory=list,
+        description="이 영상이 어떤 최신 트렌드·포맷·시청자 관심사와 연관되어 있는지 2~3개 문장",
+    )
     success_factors: list[str] = Field(default_factory=list, description="핵심 성공 요인 2~3개")
     audience_reaction_summary: str = Field(default="", description="시청자 댓글 반응 1~2문장 요약")
     potential_risk_hints: list[PotentialRiskHint] = Field(
@@ -200,6 +204,10 @@ def _build_fallback_report(
             "초반 15초 내 핵심 결과 선공개",
             "구간별 핵심 키워드 자막 강조",
             "장면 전환 주기에 맞춘 정보 단위 분리",
+        ],
+        trend_relations=[
+            f"최근 '{selected_video.get('trend_keywords', ['숏폼/요약'])[0] if selected_video.get('trend_keywords') else '빠른 요약'}' 중심의 핵심 정보 압축 포맷 트렌드와 맞닿아 있습니다.",
+            "시청 초반 15초 안에 결론이나 비교 결과를 먼저 보여주는 결과 선공개형(Hook-First) 유튜브 트렌드가 반영되어 있습니다.",
         ],
         success_factors=[
             "명확한 타깃 문제 정의와 실용적 해결책 제시",
@@ -381,6 +389,8 @@ def run_analysis_agent(
                 "channel_name": channel_name,
                 "category": category,
                 "user_topic": user_topic or "미지정",
+                "trend_keywords": selected_video.get("trend_keywords", []),
+                "recommend_reason": selected_video.get("reason", ""),
                 "transcript_preview": (
                     str(transcript_res.get("transcript_preview", ""))[:3000]
                     if transcript_res.get("ok")
@@ -436,6 +446,7 @@ def run_analysis_agent(
                     hook_analysis=llm_out.hook_analysis,
                     sections=llm_out.sections,
                     editing_patterns=llm_out.editing_patterns,
+                    trend_relations=llm_out.trend_relations,
                     success_factors=llm_out.success_factors,
                     audience_reaction_summary=llm_out.audience_reaction_summary,
                     potential_risk_hints=llm_out.potential_risk_hints,

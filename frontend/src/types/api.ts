@@ -87,6 +87,7 @@ export interface AnalysisReport {
   hook_analysis: HookAnalysis;
   sections: SectionBreakdown[];
   editing_patterns: string[];
+  trend_relations: string[];
   success_factors: string[];
   audience_reaction_summary: string;
   potential_risk_hints: PotentialRiskHint[];
@@ -99,6 +100,8 @@ export interface ScriptSection {
   timecode: string;
   purpose: string;
   narration: string;
+  subtitle_text: string;
+  reference_frame_url?: string | null;
   shooting_guide: string;
   editing_guide: string;
   benchmark_reference?: string | null;

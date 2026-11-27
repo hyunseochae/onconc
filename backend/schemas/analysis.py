@@ -82,6 +82,10 @@ class AnalysisReport(BaseModel):
     hook_analysis: HookAnalysis
     sections: list[SectionBreakdown] = Field(default_factory=list)
     editing_patterns: list[str] = Field(default_factory=list, description="반복적으로 쓰인 편집·연출 패턴")
+    trend_relations: list[str] = Field(
+        default_factory=list,
+        description="이 영상이 어떤 최신 콘텐츠·유튜브 트렌드와 연관되어 있는지 설명",
+    )
     success_factors: list[str] = Field(default_factory=list, description="조회수/반응을 이끈 성공 요인")
     audience_reaction_summary: str = Field(default="", description="인기 댓글 기반 시청자 반응 요약")
     potential_risk_hints: list[PotentialRiskHint] = Field(default_factory=list)
