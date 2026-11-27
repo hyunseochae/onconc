@@ -113,13 +113,13 @@ def score_to_level(score: int) -> str:
 
 def evaluate_heuristic_risks(
     analysis_report: AnalysisReport,
-    generated_script: GeneratedScript,
+    generated_script: GeneratedScript | None = None,
 ) -> RiskReport:
-    """OpenAI API 키 미설정 또는 LLM 실패 시 교차 검증 체크리스트 기반으로 결정론적 RiskReport를 생성합니다."""
+    """원본 분석 결과를 체크리스트와 대조해 결정론적 RiskReport를 생성합니다."""
     script_text = "\n".join(
         f"[{s.timecode}] {s.section_title}: {s.narration} | {s.shooting_guide} | {s.editing_guide}"
         for s in generated_script.sections
-    )
+    ) if generated_script else ""
     script_lower = script_text.lower()
     original_lower = f"{analysis_report.video_title} {analysis_report.transcript_summary}".lower()
 
@@ -166,7 +166,7 @@ def evaluate_heuristic_risks(
         matched_section = next(
             (s for s in generated_script.sections if any(kw in s.narration.lower() for kw in matched_in_script)),
             generated_script.sections[0] if generated_script.sections else None,
-        )
+        ) if generated_script else None
         rid = f"RISK-{next_idx:02d}"
         next_idx += 1
         existing_cats.add(rule["category"])
@@ -216,9 +216,9 @@ def evaluate_heuristic_risks(
                 risk_id="RISK-01",
                 category="저작권",
                 severity="low",
-                source="generated_script",
+                source="original_video",
                 title="편집 리소스(BGM·폰트·인서트) 라이선스 최종 확인",
-                description="대본 자체의 중대한 논란 표현은 감지되지 않았으나, 실제 촬영/편집 시 음원·폰트·타인 초상권 확인이 필요합니다.",
+                description="원본 영상 분석에서 중대한 위험 표현은 확인되지 않았습니다. 실제 게시 전 음원·폰트·인물 초상권을 확인하세요.",
                 evidence_frame_url=default_frame,
                 policy_or_law_ref="저작권법 및 YouTube Content ID 정책",
             )
@@ -248,8 +248,8 @@ def evaluate_heuristic_risks(
         overall_risk_score=raw_score,
         risk_level=level,  # type: ignore[arg-type]
         summary=(
-            f"원본 영상('{analysis_report.video_title}')과 생성 대본을 교차 검수한 결과 "
-            f"총 {len(risk_items)}건의 점검 항목이 확인되었습니다. 업로드 전 수정 대안과 체크리스트를 반영하세요."
+            f"원본 영상('{analysis_report.video_title}')을 기준으로 "
+            f"총 {len(risk_items)}건의 점검 항목을 확인했습니다. 업로드 전 근거 프레임과 체크리스트를 검토하세요."
         ),
         risk_items=risk_items,
         simulated_comments=simulated_comments[:4],

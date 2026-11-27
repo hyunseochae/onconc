@@ -15,11 +15,11 @@ async def risk_node(state: CreatorAgentState) -> dict[str, Any]:
     """LangGraph analyze_graph에서 실행되는 비동기 Risk 노드."""
     analysis_dict = state.get("analysis_report")
     script_dict = state.get("generated_script")
-    if not analysis_dict or not script_dict:
-        raise ValueError("risk_node 실행에 필요한 analysis_report 또는 generated_script가 state에 없습니다.")
+    if not analysis_dict:
+        raise ValueError("risk_node 실행에 필요한 analysis_report가 state에 없습니다.")
 
     analysis_report = AnalysisReport.model_validate(analysis_dict)
-    generated_script = GeneratedScript.model_validate(script_dict)
+    generated_script = GeneratedScript.model_validate(script_dict) if script_dict else None
 
     risk_report = await asyncio.to_thread(
         run_risk_agent,

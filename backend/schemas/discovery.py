@@ -86,6 +86,8 @@ class VideoCandidate(BaseModel):
     thumbnail_url: Optional[str] = Field(default=None, description="썸네일 URL")
     published_at: Optional[str] = Field(default=None, description="업로드 일시 (ISO 문자열)")
     view_count: Optional[int] = Field(default=None, ge=0, description="조회수")
+    like_count: Optional[int] = Field(default=None, ge=0, description="좋아요 수(공개된 경우)")
+    comment_count: Optional[int] = Field(default=None, ge=0, description="댓글 수(공개된 경우)")
     duration_seconds: Optional[int] = Field(default=None, ge=0, description="영상 길이(초)")
     reason: str = Field(..., min_length=1, description="이 영상을 추천하는 이유")
     trend_keywords: list[str] = Field(

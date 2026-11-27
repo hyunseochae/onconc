@@ -1,159 +1,107 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { GeneratedScript } from "@/types/api";
+import { fetchTitleIdeas } from "@/lib/api";
+import type { AnalysisReport } from "@/types/api";
 
 interface ScriptResultPanelProps {
-  script: GeneratedScript;
+  report: AnalysisReport;
+  category: string;
+  userTopic?: string | null;
+  trendKeywords?: string[];
 }
 
-export function buildScriptPlainText(script: GeneratedScript): string {
-  const lines: string[] = [
-    "========================================",
-    "ONCONC 벤치마킹 대본 초안",
-    "========================================",
-    "",
-    "[추천 제목 후보]",
-    ...script.title_ideas.map((t, idx) => `${idx + 1}. ${t}`),
-    "",
-    `[목표 러닝타임] ${script.target_duration}`,
-    `[썸네일 카피] ${script.thumbnail_copy}`,
-    `[기획 컨셉] ${script.concept_summary}`,
-    "",
-    "----------------------------------------",
-    "[타임코드별 대본]",
-    "----------------------------------------",
-  ];
+type Panel = "scenes" | "transcript" | "titles";
 
-  script.sections.forEach((sec, idx) => {
-    lines.push("");
-    lines.push(`# Scene ${idx + 1}. ${sec.section_title} (${sec.timecode})`);
-    if (sec.subtitle_text) {
-      lines.push(`[자막] ${sec.subtitle_text}`);
-    }
-    lines.push(`[나레이션] ${sec.narration}`);
-    lines.push(`[촬영 가이드] ${sec.shooting_guide}`);
-    lines.push(`[편집 가이드] ${sec.editing_guide}`);
-  });
-
-  if (script.cta_closing) {
-    lines.push("");
-    lines.push("----------------------------------------");
-    lines.push(`[마무리 CTA] ${script.cta_closing}`);
-  }
-
-  return lines.join("\n");
-}
-
-export function ScriptResultPanel({ script }: ScriptResultPanelProps) {
+export function ScriptResultPanel({ report, category, userTopic, trendKeywords = [] }: ScriptResultPanelProps) {
+  const [panel, setPanel] = useState<Panel>("scenes");
+  const [generatedTitles, setGeneratedTitles] = useState<string[]>([]);
+  const [generatingTitles, setGeneratingTitles] = useState(false);
+  const [titleError, setTitleError] = useState("");
+  const [titlesAreMock, setTitlesAreMock] = useState(false);
+  const [selectedTitle, setSelectedTitle] = useState("");
   const [copied, setCopied] = useState(false);
-  const [viewMode, setViewMode] = useState<"text" | "cards">("text");
 
-  const plainText = useMemo(() => buildScriptPlainText(script), [script]);
+  const transcript = report.transcript_text?.trim() || "";
+  const topic = (userTopic || report.video_title || category).split("·").map((word) => word.trim()).filter(Boolean)[0] || category;
+  const fullTranscript = useMemo(() => transcript, [transcript]);
+  const transcriptLines = useMemo(() => {
+    if (report.transcript_segments.length) return report.transcript_segments.map((segment) => segment.text.trim()).filter(Boolean);
+    return transcript.split(/(?<=[.!?。！？])\s+|\n+/).map((line) => line.trim()).filter(Boolean);
+  }, [report.transcript_segments, transcript]);
 
-  const handleCopy = async () => {
+  const createTitleSuggestions = async () => {
+    setGeneratingTitles(true);
+    setTitleError("");
     try {
-      await navigator.clipboard.writeText(plainText);
+      const result = await fetchTitleIdeas({
+        category,
+        user_topic: userTopic || topic,
+        trend_keywords: trendKeywords,
+        hook_type: report.hook_analysis.hook_type,
+        hook_summary: report.hook_analysis.summary,
+        success_factors: report.success_factors,
+        trend_relations: report.trend_relations,
+      });
+      setGeneratedTitles(result.title_ideas);
+      setTitlesAreMock(result.is_mock);
+      setSelectedTitle(result.title_ideas[0] || "");
+    } catch (error) {
+      setTitleError(error instanceof Error ? error.message : "제목 후보를 만들지 못했습니다.");
+    } finally {
+      setGeneratingTitles(false);
+    }
+  };
+
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      window.setTimeout(() => setCopied(false), 1800);
     } catch {
       setCopied(false);
     }
   };
 
-  const handleDownloadTxt = () => {
-    const blob = new Blob([plainText], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "onconc_script_draft.txt";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  };
-
   return (
-    <section className="card">
+    <section className="card result-panel">
       <div className="card-title">
         <div>
-          <h2>1. 대본 초안 (복사 · .txt 파일)</h2>
-          <p className="muted">
-            바로 복사하거나 텍스트 파일(.txt)로 저장해 촬영 대본으로 활용할 수 있습니다.
-          </p>
+          <h2>1. 대본 초안</h2>
+          <p className="muted">새 대본을 생성하지 않고, 선택한 원본 영상의 장면 구성과 추출된 대사를 보여줍니다.</p>
         </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-          <span className="badge badge-neutral">목표: {script.target_duration}</span>
-          {script.is_mock && <span className="badge badge-caution">Mock 대본</span>}
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => setViewMode(viewMode === "text" ? "cards" : "text")}
-          >
-            {viewMode === "text" ? "구간 카드 보기" : "텍스트 원문 보기"}
-          </button>
-          <button type="button" className="btn btn-secondary" onClick={handleCopy}>
-            {copied ? "복사 완료!" : "텍스트 복사"}
-          </button>
-          <button type="button" className="btn btn-primary" onClick={handleDownloadTxt}>
-            .txt 다운로드
-          </button>
-        </div>
+        <span className="badge badge-neutral">원본 분석 기준</span>
       </div>
 
-      {viewMode === "text" ? (
-        <textarea
-          className="draft-textarea"
-          readOnly
-          value={plainText}
-          aria-label="복사 가능한 대본 초안 텍스트"
-        />
-      ) : (
-        <div>
-          <div className="sub-grid" style={{ marginBottom: 14 }}>
-            <div className="sub-box">
-              <h3>추천 제목 후보</h3>
-              <ul>
-                {script.title_ideas.map((title, idx) => (
-                  <li key={idx}>{title}</li>
-                ))}
-              </ul>
-            </div>
-            <div className="sub-box">
-              <h3>썸네일 &amp; 기획 컨셉</h3>
-              <p style={{ fontSize: 13, marginBottom: 8 }}>{script.concept_summary}</p>
-              {script.thumbnail_copy && (
-                <p className="muted">썸네일 제안: {script.thumbnail_copy}</p>
-              )}
-            </div>
-          </div>
+      <div className="result-subtabs" role="tablist" aria-label="원본 영상 분석 결과">
+        <button type="button" className={panel === "titles" ? "active" : ""} onClick={() => setPanel("titles")}>추천 제목</button>
+        <button type="button" className={panel === "scenes" ? "active" : ""} onClick={() => setPanel("scenes")}>장면 구성요소</button>
+        <button type="button" className={panel === "transcript" ? "active" : ""} onClick={() => setPanel("transcript")}>대본 전문</button>
+      </div>
 
-          {script.sections.map((sec, idx) => (
-            <article key={idx} className="script-section">
-              <div className="script-meta">
-                <strong>
-                  Scene {idx + 1}. {sec.section_title}
-                </strong>
-                <span className="badge badge-neutral">{sec.timecode}</span>
-              </div>
-              {sec.subtitle_text && (
-                <p style={{ fontSize: 13, color: "#fde047", marginBottom: 8 }}>
-                  자막: {sec.subtitle_text}
-                </p>
-              )}
-              <div className="narration-box">{sec.narration}</div>
-              <div className="sub-grid">
-                <div className="muted">
-                  <strong style={{ color: "#cbd5e1" }}>촬영 가이드:</strong> {sec.shooting_guide}
-                </div>
-                <div className="muted">
-                  <strong style={{ color: "#cbd5e1" }}>편집 가이드:</strong> {sec.editing_guide}
-                </div>
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
+      {panel === "scenes" && <div className="original-scenes">
+        <div className="result-subheading"><div><h3>장면 구성요소</h3><p>초 단위 타임라인과 원본 영상의 장면 구성을 빠르게 확인할 수 있어요.</p></div><button type="button" className="btn btn-secondary" onClick={() => copy(report.sections.map((section) => `${section.timecode} : ${section.visual_notes || section.narrative_summary}`).join("\n\n"))}>{copied ? "복사 완료" : "구성 복사"}</button></div>
+        {report.sections.map((section, index) => <article className="script-scene-line" key={`${section.timecode}-${index}`}>
+          <span className="script-scene-index">{String(index + 1).padStart(2, "0")}</span>
+          <div className="script-scene-meta"><strong>{section.timecode}</strong><small>{section.section_title}</small></div>
+          <p>{section.visual_notes || section.narrative_summary || "화면 구성 정보가 없습니다."}</p>
+        </article>)}
+        {!report.sections.length && <p className="report-empty">분석된 장면 구간이 없습니다.</p>}
+      </div>}
+
+      {panel === "transcript" && <div className="source-transcript-panel">
+        <div className="result-subheading"><div><h3>촬영할 때 읽을 대본 전문</h3><p>촬영 지시와 자막은 제외하고, 입으로 읽을 원본 문장만 순서대로 모았습니다. · {report.transcript_source === "unavailable" ? "자막 출처 확인 불가" : report.transcript_source === "youtube_transcript" ? "YouTube 자막" : "음성 인식(STT)"}</p></div>{transcript && <button type="button" className="btn btn-secondary" onClick={() => copy(fullTranscript)}>{copied ? "복사 완료" : "대본 복사"}</button>}</div>
+        {transcriptLines.length ? <div className="transcript-lines"><div className="transcript-lines-heading">원본 나레이션 · 대사</div>{transcriptLines.map((line, index) => <div className="transcript-line" key={`${index}-${line}`}><span>{String(index + 1).padStart(2, "0")}</span><p>{line}</p></div>)}</div> : <div className="transcript-unavailable"><strong>대본 원문을 가져오지 못했습니다.</strong><p>자막이 없거나 음성 인식에 실패한 경우 원문은 비워두고, 화면 분석 결과만 제공합니다.</p></div>}
+      </div>}
+
+      {panel === "titles" && <div className="title-suggestions-panel">
+        <div className="result-subheading"><div><h3>분석 키워드 기반 추천 제목</h3><p>새 대본은 생성하지 않습니다. 카테고리·주제·훅·성공 요인을 바탕으로 제목 후보만 제안합니다.</p></div><button type="button" className="btn btn-primary" disabled={generatingTitles} onClick={createTitleSuggestions}>{generatingTitles ? "제목 분석 중..." : "✦ 분석 기반 제목 생성"}</button></div>
+        <div className="analysis-keywords">{Array.from(new Set([category, ...trendKeywords, ...((userTopic || "").split(/[·,]/).map((value) => value.trim()).filter(Boolean))])).slice(0, 5).map((word) => <span key={word}>#{word}</span>)}</div>
+        {titleError && <p className="title-error" role="alert">{titleError}</p>}
+        {generatedTitles.length > 0 ? <div className="title-candidate-list">{generatedTitles.map((title, index) => <button type="button" className={`title-candidate ${selectedTitle === title ? "chosen" : ""}`} key={`${title}-${index}`} onClick={() => setSelectedTitle(title)}><span className="title-number">{selectedTitle === title ? "✓" : index + 1}</span><span>{title}</span><small>{selectedTitle === title ? "선택됨" : "선택"}</small></button>)}</div> : <div className="title-empty">버튼을 누르면 분석 내용에 맞춘 제목 후보 3개가 나옵니다.</div>}
+        {generatedTitles.length > 0 && <p className="muted title-disclaimer">{titlesAreMock ? "API 키가 없어 기본 조합 방식으로 생성한 예시 후보입니다." : "영상 분석 결과를 바탕으로 생성한 후보입니다."} 조회수나 성과를 보장하지 않습니다.</p>}
+        {selectedTitle && <div className="selected-title"><span>선택한 제목</span><strong>{selectedTitle}</strong><button type="button" className="btn btn-secondary" onClick={() => copy(selectedTitle)}>{copied ? "복사 완료" : "제목 복사"}</button></div>}
+      </div>}
     </section>
   );
 }

@@ -4,10 +4,11 @@ import type {
   AnalysisReport,
   AnalysisStatusEvent,
   AnalyzeRequest,
-  GeneratedScript,
   RecommendRequest,
   RecommendResponse,
   RiskReport,
+  TitleIdeasRequest,
+  TitleIdeasResponse,
   TotalTrendRequest,
   TotalTrendResponse,
 } from "@/types/api";
@@ -58,10 +59,22 @@ export async function fetchRecommendations(
   return (await response.json()) as RecommendResponse;
 }
 
+export async function fetchTitleIdeas(payload: TitleIdeasRequest): Promise<TitleIdeasResponse> {
+  const response = await fetch(`${API_BASE}/api/title-ideas`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(detail || `제목 생성에 실패했습니다 (${response.status})`);
+  }
+  return (await response.json()) as TitleIdeasResponse;
+}
+
 export interface AnalyzeStreamCallbacks {
   onStatus?: (event: AnalysisStatusEvent) => void;
   onAnalysis?: (report: AnalysisReport) => void;
-  onScript?: (script: GeneratedScript) => void;
   onRisk?: (risk: RiskReport) => void;
   onComplete?: () => void;
   onError?: (message: string) => void;
@@ -115,9 +128,6 @@ export async function streamAnalysis(
           break;
         case "analysis_result":
           callbacks.onAnalysis?.(parsed as AnalysisReport);
-          break;
-        case "script_result":
-          callbacks.onScript?.(parsed as GeneratedScript);
           break;
         case "risk_result":
           callbacks.onRisk?.(parsed as RiskReport);

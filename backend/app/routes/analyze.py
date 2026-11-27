@@ -11,7 +11,6 @@ from fastapi.responses import StreamingResponse
 
 from backend.agents.analysis.agent import run_analysis_agent
 from backend.agents.risk.node import risk_node
-from backend.agents.script.node import script_node
 from backend.app.job_manager import job_manager
 from backend.schemas.analysis import AnalyzeRequest
 
@@ -92,14 +91,14 @@ async def analyze_selected_video(request: AnalyzeRequest) -> StreamingResponse:
                 job_manager.update_job(job.job_id, current_step="script")
                 yield _format_sse("analysis_result", analysis_data)
 
-                # 6단계: Script Agent
+                # 6단계: 원본 영상 자막·구간 데이터는 AnalysisReport에 포함해 화면에서 제공하고 새 대본은 생성하지 않습니다.
                 yield _format_sse(
                     "status",
                     {
                         "job_id": job.job_id,
-                        "step": "script",
-                        "progress": 60,
-                        "message": "6단계: 분석 리포트를 바탕으로 벤치마킹 대본을 생성 중입니다...",
+                        "step": "source_output",
+                        "progress": 72,
+                        "message": "6단계: 원본 영상 대사와 장면 구성을 정리하고 있습니다...",
                     },
                 )
                 state: dict[str, Any] = {
@@ -109,11 +108,7 @@ async def analyze_selected_video(request: AnalyzeRequest) -> StreamingResponse:
                     "selected_video": selected_dict,
                     "analysis_report": analysis_data,
                 }
-                script_out = await script_node(state)  # type: ignore[arg-type]
-                script_data = script_out.get("generated_script", {})
-                state["generated_script"] = script_data
                 job_manager.update_job(job.job_id, current_step="risk")
-                yield _format_sse("script_result", script_data)
 
                 # 7단계: Risk Agent
                 yield _format_sse(
@@ -122,7 +117,7 @@ async def analyze_selected_video(request: AnalyzeRequest) -> StreamingResponse:
                         "job_id": job.job_id,
                         "step": "risk",
                         "progress": 82,
-                        "message": "7단계: 원본 영상과 대본의 논란/나락 리스크를 교차 검수 중입니다...",
+                        "message": "7단계: 원본 영상의 논란·나락 리스크를 검수 중입니다...",
                     },
                 )
                 risk_out = await risk_node(state)  # type: ignore[arg-type]
@@ -136,7 +131,7 @@ async def analyze_selected_video(request: AnalyzeRequest) -> StreamingResponse:
                         "job_id": job.job_id,
                         "step": "done",
                         "progress": 100,
-                        "message": "모든 분석·대본 생성·리스크 검수가 완료되었습니다.",
+                        "message": "원본 영상 분석과 리스크 검수가 완료되었습니다.",
                     },
                 )
                 yield _format_sse("complete", {"job_id": job.job_id, "ok": True})

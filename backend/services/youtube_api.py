@@ -75,6 +75,10 @@ def _normalize_video_item(video_id: str, snippet: dict[str, Any], detail: Option
     )
     view_count_raw = statistics.get("viewCount")
     view_count = int(view_count_raw) if view_count_raw and str(view_count_raw).isdigit() else None
+    like_count_raw = statistics.get("likeCount")
+    like_count = int(like_count_raw) if like_count_raw and str(like_count_raw).isdigit() else None
+    comment_count_raw = statistics.get("commentCount")
+    comment_count = int(comment_count_raw) if comment_count_raw and str(comment_count_raw).isdigit() else None
 
     return {
         "video_id": video_id,
@@ -84,6 +88,8 @@ def _normalize_video_item(video_id: str, snippet: dict[str, Any], detail: Option
         "thumbnail_url": thumb,
         "published_at": detail_snippet.get("publishedAt"),
         "view_count": view_count,
+        "like_count": like_count,
+        "comment_count": comment_count,
         "duration_seconds": parse_iso8601_duration(content_details.get("duration")),
         "description": (detail_snippet.get("description") or "")[:300],
     }

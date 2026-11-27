@@ -17,6 +17,7 @@ from backend.schemas.analysis import (
     KeyframeMeta,
     PotentialRiskHint,
     SectionBreakdown,
+    TranscriptSegment,
 )
 from backend.services.storage import (
     extract_video_id,
@@ -189,6 +190,16 @@ def _build_fallback_report(
         channel_name=channel_name,
         transcript_source=t_source,  # type: ignore[arg-type]
         transcript_summary=transcript_summary,
+        transcript_text=str((transcript_res or {}).get("full_text", "")),
+        transcript_segments=[
+            TranscriptSegment(
+                start_sec=float(item.get("start", 0.0)),
+                timecode=str(item.get("time", format_timestamp(float(item.get("start", 0.0))))),
+                text=str(item.get("text", "")),
+            )
+            for item in (transcript_res or {}).get("segments", [])
+            if str(item.get("text", "")).strip()
+        ],
         target_audience="해당 카테고리의 실용 정보와 빠른 요약을 원하는 유튜브 시청자층",
         tone_and_manner="명확하고 속도감 있는 정보 전달형 화법",
         hook_analysis=HookAnalysis(
@@ -468,6 +479,16 @@ def run_analysis_agent(
                     channel_name=channel_name,
                     transcript_source=transcript_source,  # type: ignore[arg-type]
                     transcript_summary=llm_out.transcript_summary,
+                    transcript_text=str((transcript_res or {}).get("full_text", "")),
+                    transcript_segments=[
+                        TranscriptSegment(
+                            start_sec=float(item.get("start", 0.0)),
+                            timecode=str(item.get("time", format_timestamp(float(item.get("start", 0.0))))),
+                            text=str(item.get("text", "")),
+                        )
+                        for item in (transcript_res or {}).get("segments", [])
+                        if str(item.get("text", "")).strip()
+                    ],
                     target_audience=llm_out.target_audience,
                     tone_and_manner=llm_out.tone_and_manner,
                     hook_analysis=llm_out.hook_analysis,

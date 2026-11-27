@@ -68,6 +68,7 @@ def fetch_transcript_tool(video_url: str) -> dict[str, Any]:
             "segment_count": len(segments),
             "segments": compact_segments,
             "transcript_preview": transcript_preview,
+            "full_text": full_text,
             "truncated": len(full_text) > 6000,
         }
     except (ValueError, MediaPipelineError, STTServiceError) as exc:

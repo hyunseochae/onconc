@@ -21,6 +21,14 @@ class KeyframeMeta(BaseModel):
     height: Optional[int] = Field(default=None, ge=1)
 
 
+class TranscriptSegment(BaseModel):
+    """원본 영상에서 추출한 대사 구간."""
+
+    start_sec: float = Field(..., ge=0.0)
+    timecode: str
+    text: str
+
+
 class HookAnalysis(BaseModel):
     """영상 초반 훅(0~15초 내외) 분석."""
 
@@ -77,6 +85,8 @@ class AnalysisReport(BaseModel):
     channel_name: str = ""
     transcript_source: Literal["youtube_transcript", "whisper_stt", "unavailable"] = "youtube_transcript"
     transcript_summary: str = Field(..., description="전체 대본/발화 요약")
+    transcript_text: str = Field(default="", description="확보된 원본 영상 전체 자막/대사 원문")
+    transcript_segments: list[TranscriptSegment] = Field(default_factory=list, description="원본 대사 타임라인")
     target_audience: str = Field(default="", description="예상 타깃 시청자층")
     tone_and_manner: str = Field(default="", description="화법 및 전반적 톤앤매너")
     hook_analysis: HookAnalysis

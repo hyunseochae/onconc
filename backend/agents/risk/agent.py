@@ -15,7 +15,7 @@ from backend.schemas.script import GeneratedScript
 
 def run_risk_agent(
     analysis_report: AnalysisReport,
-    generated_script: GeneratedScript,
+    generated_script: Optional[GeneratedScript] = None,
     category: str = "",
     user_topic: Optional[str] = None,
 ) -> RiskReport:
@@ -34,7 +34,9 @@ def run_risk_agent(
             max_tokens=1400,
         ).with_structured_output(RiskReport)
 
-        compact_analysis = analysis_report.model_dump(exclude={"keyframes"})
+        compact_analysis = analysis_report.model_dump(
+            exclude={"keyframes", "transcript_text", "transcript_segments"}
+        )
         keyframes_list = [
             {
                 "frame_id": kf.frame_id,
@@ -48,7 +50,10 @@ def run_risk_agent(
             user_topic=user_topic or "미지정",
             analysis_report_json=json.dumps(compact_analysis, ensure_ascii=False, indent=2),
             keyframes_json=json.dumps(keyframes_list, ensure_ascii=False, indent=2),
-            generated_script_json=json.dumps(generated_script.model_dump(), ensure_ascii=False, indent=2),
+            generated_script_json=(
+                json.dumps(generated_script.model_dump(), ensure_ascii=False, indent=2)
+                if generated_script else "신규 대본은 생성하지 않음. 원본 영상만 점검할 것."
+            ),
         )
         result = llm.invoke(
             [

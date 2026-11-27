@@ -41,6 +41,8 @@ export interface VideoCandidate {
   thumbnail_url?: string | null;
   published_at?: string | null;
   view_count?: number | null;
+  like_count?: number | null;
+  comment_count?: number | null;
   duration_seconds?: number | null;
   reason: string;
   trend_keywords: string[];
@@ -108,6 +110,8 @@ export interface AnalysisReport {
   channel_name: string;
   transcript_source: "youtube_transcript" | "whisper_stt" | "unavailable";
   transcript_summary: string;
+  transcript_text: string;
+  transcript_segments: TranscriptSegment[];
   target_audience: string;
   tone_and_manner: string;
   hook_analysis: HookAnalysis;
@@ -119,6 +123,12 @@ export interface AnalysisReport {
   potential_risk_hints: PotentialRiskHint[];
   keyframes: KeyframeMeta[];
   vlm_calls_used: number;
+}
+
+export interface TranscriptSegment {
+  start_sec: number;
+  timecode: string;
+  text: string;
 }
 
 export interface ScriptSection {
@@ -141,6 +151,21 @@ export interface GeneratedScript {
   applied_benchmark_points: string[];
   sections: ScriptSection[];
   cta_closing: string;
+  is_mock: boolean;
+}
+
+export interface TitleIdeasRequest {
+  category: string;
+  user_topic: string;
+  trend_keywords: string[];
+  hook_type: string;
+  hook_summary: string;
+  success_factors: string[];
+  trend_relations: string[];
+}
+
+export interface TitleIdeasResponse {
+  title_ideas: string[];
   is_mock: boolean;
 }
 
@@ -199,7 +224,7 @@ export interface RiskReport {
 
 export interface AnalysisStatusEvent {
   job_id: string;
-  step: "queued" | "analysis" | "script" | "risk" | "done";
+  step: "queued" | "analysis" | "source_output" | "risk" | "done";
   progress: number;
   message: string;
 }

@@ -5,14 +5,14 @@ import type { AnalysisStatusEvent } from "@/types/api";
 interface AnalysisProgressProps {
   status: AnalysisStatusEvent;
   hasAnalysis: boolean;
-  hasScript: boolean;
+  hasOriginalTranscript: boolean;
   hasRisk: boolean;
 }
 
 export function AnalysisProgress({
   status,
   hasAnalysis,
-  hasScript,
+  hasOriginalTranscript,
   hasRisk,
 }: AnalysisProgressProps) {
   const stepClass = (done: boolean, active: boolean) =>
@@ -39,10 +39,10 @@ export function AnalysisProgress({
           </div>
         </div>
 
-        <div className={stepClass(hasScript, status.step === "script")}>
-          <strong>6단계. Script Agent</strong>
+        <div className={stepClass(hasOriginalTranscript, status.step === "source_output")}>
+          <strong>6단계. 원본 대사·장면 정리</strong>
           <div className="muted">
-            {hasScript ? "완료" : status.step === "script" ? "벤치마킹 대본 생성 중" : "대기"}
+            {hasOriginalTranscript ? "완료" : status.step === "source_output" ? "원본 대사·스토리보드 정리 중" : "대기"}
           </div>
         </div>
 
