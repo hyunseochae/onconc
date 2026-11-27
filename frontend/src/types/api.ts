@@ -1,9 +1,35 @@
 // backend/schemas/*.py와 1:1 대응하는 TypeScript 타입 정의
 
+export interface TotalTrendRequest {
+  category: string;
+  benchmark_creator?: string | null;
+  user_topic?: string | null;
+  max_trends?: number;
+}
+
+export interface TrendTopicItem {
+  trend_id: string;
+  keyword: string;
+  category_fit: string;
+  summary: string;
+  suggested_angle: string;
+  source_signals: string[];
+  heat_score: number;
+}
+
+export interface TotalTrendResponse {
+  category: string;
+  user_topic?: string | null;
+  overall_trend_brief: string;
+  trends: TrendTopicItem[];
+  is_mock: boolean;
+}
+
 export interface RecommendRequest {
   category: string;
   benchmark_creator?: string | null;
   user_topic?: string | null;
+  selected_trend?: string | null;
   max_results?: number;
 }
 

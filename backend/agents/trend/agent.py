@@ -1,9 +1,11 @@
-"""1~3번 Trend Agent: 검색 툴 연동 및 추천 결과 생성 에이전트.
+"""1~3번 YouTube Trend Agent: YouTube 검색 툴 연동 및 벤치마킹 영상 추천 에이전트.
 
 [팀원 커스터마이징 가이드]
+- 기존 디렉토리(backend/agents/trend/)를 유지하면서 YouTube Trend Agent 역할을 담당합니다.
 - 검색 전략 변경, LangGraph create_react_agent 툴콜링 고도화, 자체 랭킹 점수 로직 추가 등을
   이 파일에서 자유롭게 구현하세요.
-- 단, run_trend_agent()가 RecommendResponse를 반환하는 계약만 유지하면 전체 웹 앱과 그대로 호환됩니다.
+- 단, run_youtube_trend_agent() / run_trend_agent()가 RecommendResponse를 반환하는 계약만 유지하면
+  전체 웹 앱과 그대로 호환됩니다.
 """
 
 from __future__ import annotations
@@ -261,3 +263,7 @@ def run_trend_agent(
         is_mock=True,
         videos=_build_mock_candidates(category, benchmark_creator, user_topic, max_results),
     )
+
+
+# 명확한 역할 구분을 위한 YouTube Trend Agent 별칭 (기존 run_trend_agent 호환 유지)
+run_youtube_trend_agent = run_trend_agent

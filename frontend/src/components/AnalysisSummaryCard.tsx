@@ -94,9 +94,13 @@ export function AnalysisSummaryCard({
 
       {report.keyframes.length > 0 && (
         <div className="report-section-divider">
-          <h3 style={{ fontSize: 15 }}>추출된 주요 키프레임 ({report.keyframes.length}장)</h3>
+          <h3 style={{ fontSize: 15 }}>
+            전체 구간 추출 키프레임 ({report.keyframes.length}장 ·{" "}
+            {report.keyframes[0]?.timestamp_label} ~{" "}
+            {report.keyframes[report.keyframes.length - 1]?.timestamp_label})
+          </h3>
           <div className="keyframe-strip">
-            {report.keyframes.slice(0, 8).map((kf) => {
+            {report.keyframes.map((kf) => {
               const src = resolveMediaUrl(kf.image_url);
               if (!src) return null;
               return (

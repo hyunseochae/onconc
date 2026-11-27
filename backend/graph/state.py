@@ -15,9 +15,16 @@ class CreatorAgentState(TypedDict, total=False):
     category: str
     benchmark_creator: Optional[str]
     user_topic: Optional[str]
+    selected_trend: Optional[str]
+    max_trends: int
     max_results: int
 
-    # 2~3단계 Trend Agent 출력
+    # 1단계 사용자 입력부 Total Trend Agent 출력
+    total_trend_brief: str
+    total_trends: list[dict[str, Any]]  # list[TrendTopicItem.model_dump()]
+    total_trend_is_mock: bool
+
+    # 2~3단계 YouTube Trend Agent 출력
     recommend_mode: Literal["trending", "creator"]
     recommended_videos: list[dict[str, Any]]  # list[VideoCandidate.model_dump()]
     trend_is_mock: bool

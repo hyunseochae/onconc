@@ -20,15 +20,15 @@ export function VisualStoryboardPanel({
     <section className="card">
       <div className="card-title">
         <div>
-          <h2>2. 비쥬얼 스토리보드 (이미지 · 나레이션 · 자막)</h2>
+          <h2>2. 비쥬얼 스토리보드 (사진 · 화면 앵글 · 대사 · 자막 추천)</h2>
           <p className="muted">
-            장면별 참고 이미지, 실제 나레이션 문구, 화면 자막 문구를 한눈에 확인합니다.
+            각 씬을 한 행으로 구성해 왼쪽 참고 화면과 오른쪽 화면 앵글·대사·자막 추천을 나란히 확인합니다.
           </p>
         </div>
         <span className="badge badge-neutral">총 {script.sections.length}개 씬</span>
       </div>
 
-      <div className="storyboard-grid">
+      <div className="storyboard-rows">
         {script.sections.map((sec, idx) => {
           const fallbackKf =
             keyframes.length > 0
@@ -51,46 +51,62 @@ export function VisualStoryboardPanel({
             sec.section_title;
 
           return (
-            <article key={idx} className="storyboard-card">
-              <div className="storyboard-frame-wrap">
-                {imageSrc ? (
-                  <img
-                    src={imageSrc}
-                    alt={`Scene ${idx + 1} - ${sec.section_title}`}
-                  />
-                ) : (
-                  <div className="storyboard-frame-empty">참고 이미지 없음</div>
-                )}
-                <span className="storyboard-timecode">
-                  Scene {idx + 1} · {sec.timecode}
-                </span>
-                <div className="storyboard-caption-overlay">{subtitle}</div>
+            <article key={idx} className="storyboard-row">
+              {/* 왼쪽: 전체 화면이 잘리지 않는 참고 이미지 */}
+              <div className="storyboard-left">
+                <div className="storyboard-frame-wrap">
+                  {imageSrc ? (
+                    <img
+                      src={imageSrc}
+                      alt={`Scene ${idx + 1} - ${sec.section_title}`}
+                    />
+                  ) : (
+                    <div className="storyboard-frame-empty">참고 이미지 없음</div>
+                  )}
+                </div>
+                <div className="storyboard-scene-meta">
+                  <strong>Scene {String(idx + 1).padStart(2, "0")}</strong>
+                  <span className="badge badge-neutral">{sec.timecode}</span>
+                </div>
               </div>
 
-              <div className="storyboard-body">
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                  <strong style={{ fontSize: 14 }}>{sec.section_title}</strong>
+              {/* 오른쪽: 화면 앵글 / 대사 / 자막 추천 3열 가로 배치 */}
+              <div className="storyboard-right">
+                <div className="storyboard-row-header">
+                  <strong style={{ fontSize: 15 }}>{sec.section_title}</strong>
                   {sec.purpose && <span className="badge badge-neutral">{sec.purpose}</span>}
                 </div>
 
-                <div className="storyboard-field">
-                  <div className="storyboard-label">나레이션 문구</div>
-                  <p style={{ fontSize: 13, lineHeight: 1.55 }}>{sec.narration}</p>
-                </div>
-
-                <div className="storyboard-field">
-                  <div className="storyboard-label">자막 문구</div>
-                  <p style={{ fontSize: 13, fontWeight: 700, color: "#fde047" }}>
-                    {subtitle}
-                  </p>
-                </div>
-
-                <div className="muted" style={{ fontSize: 12 }}>
-                  <div>
-                    <strong style={{ color: "#cbd5e1" }}>촬영:</strong> {sec.shooting_guide}
+                <div className="storyboard-cols">
+                  <div className="storyboard-field">
+                    <div className="storyboard-label">화면 앵글 / 촬영 연출</div>
+                    <p style={{ fontSize: 13, lineHeight: 1.6 }}>{sec.shooting_guide}</p>
+                    {sec.editing_guide && (
+                      <p className="muted" style={{ fontSize: 12, marginTop: "auto" }}>
+                        편집 포인트: {sec.editing_guide}
+                      </p>
+                    )}
                   </div>
-                  <div>
-                    <strong style={{ color: "#cbd5e1" }}>편집:</strong> {sec.editing_guide}
+
+                  <div className="storyboard-field">
+                    <div className="storyboard-label">대사 (나레이션)</div>
+                    <p style={{ fontSize: 13, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
+                      {sec.narration}
+                    </p>
+                  </div>
+
+                  <div className="storyboard-field">
+                    <div className="storyboard-label">자막 추천</div>
+                    <p
+                      style={{
+                        fontSize: 14,
+                        fontWeight: 700,
+                        color: "#fde047",
+                        lineHeight: 1.55,
+                      }}
+                    >
+                      {subtitle}
+                    </p>
                   </div>
                 </div>
               </div>

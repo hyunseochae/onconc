@@ -31,16 +31,35 @@ def fetch_transcript_tool(video_url: str) -> dict[str, Any]:
     try:
         result = fetch_transcript(video_url)
         segments = result.get("segments", [])
-        # LLM 컨텍스트 절감을 위해 타임코드 포함 요약 세그먼트(최대 120개) + 본문 발췌 반환
+        # 긴 영상도 시작~중반~종료까지 전체 구간이 빠지지 않도록 균등 샘플링
+        if len(segments) > 120:
+            step = (len(segments) - 1) / 119.0
+            sampled_segments = [segments[int(round(i * step))] for i in range(120)]
+        else:
+            sampled_segments = segments
+
         compact_segments = [
             {
                 "time": format_timestamp(seg["start"]),
                 "start": seg["start"],
                 "text": seg["text"],
             }
-            for seg in segments[:120]
+            for seg in sampled_segments
         ]
         full_text = str(result.get("full_text", ""))
+        if len(full_text) > 6000:
+            # 초반 2200자 + 중반 1800자 + 후반/결말 2000자로 전체 흐름 유지
+            mid_pos = len(full_text) // 2
+            transcript_preview = (
+                full_text[:2200]
+                + "\n...[중간 구간]...\n"
+                + full_text[max(2200, mid_pos - 900) : mid_pos + 900]
+                + "\n...[후반·결말 구간]...\n"
+                + full_text[-2000:]
+            )
+        else:
+            transcript_preview = full_text
+
         return {
             "ok": True,
             "video_id": result["video_id"],
@@ -48,7 +67,7 @@ def fetch_transcript_tool(video_url: str) -> dict[str, Any]:
             "cached": result.get("cached", False),
             "segment_count": len(segments),
             "segments": compact_segments,
-            "transcript_preview": full_text[:6000],
+            "transcript_preview": transcript_preview,
             "truncated": len(full_text) > 6000,
         }
     except (ValueError, MediaPipelineError, STTServiceError) as exc:

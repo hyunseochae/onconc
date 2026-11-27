@@ -25,7 +25,7 @@ class GraphConfig:
     stt_model: str = "whisper-1"
 
     recursion_limit: int = 25
-    max_video_duration_sec: int = 1200  # 20분
+    max_video_duration_sec: int = 3600  # 60분까지 지원
     max_keyframes: int = 24
     keyframe_max_width: int = 768
 
@@ -55,7 +55,7 @@ def load_config() -> GraphConfig:
         vlm_model=os.getenv("ONCONC_VLM_MODEL", "gpt-4o-mini"),
         stt_model=os.getenv("ONCONC_STT_MODEL", "whisper-1"),
         recursion_limit=int(os.getenv("ONCONC_RECURSION_LIMIT", "25")),
-        max_video_duration_sec=int(os.getenv("ONCONC_MAX_VIDEO_DURATION_SEC", "1200")),
+        max_video_duration_sec=int(os.getenv("ONCONC_MAX_VIDEO_DURATION_SEC", "3600")),
         max_keyframes=int(os.getenv("ONCONC_MAX_KEYFRAMES", "24")),
         keyframe_max_width=int(os.getenv("ONCONC_KEYFRAME_MAX_WIDTH", "768")),
         max_vlm_calls=min(int(os.getenv("ONCONC_MAX_VLM_CALLS", "2")), 2),

@@ -1,10 +1,10 @@
-"""POST /api/recommend (1~3번: 카테고리/크리에이터 -> 추천 영상 N개)."""
+"""POST /api/recommend (1~3번 YouTube Trend Agent: 카테고리/크리에이터 -> 추천 유튜브 영상 N개)."""
 
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
-from backend.graph.workflow import discovery_graph
+from backend.graph.workflow import youtube_trend_graph
 from backend.schemas.discovery import RecommendRequest, RecommendResponse, VideoCandidate
 
 router = APIRouter(prefix="/api", tags=["recommend"])
@@ -12,15 +12,18 @@ router = APIRouter(prefix="/api", tags=["recommend"])
 
 @router.post("/recommend", response_model=RecommendResponse)
 async def recommend_videos(request: RecommendRequest) -> RecommendResponse:
-    """사용자 입력을 바탕으로 Trend Agent(discovery_graph)를 실행해 추천 영상 목록을 반환합니다."""
+    """사용자 입력을 바탕으로 YouTube Trend Agent(youtube_trend_graph)를 실행해 추천 영상 목록을 반환합니다."""
     try:
-        state_out = await discovery_graph.ainvoke(
+        state_out = await youtube_trend_graph.ainvoke(
             {
                 "category": request.category.strip(),
                 "benchmark_creator": request.benchmark_creator.strip()
                 if request.benchmark_creator
                 else None,
                 "user_topic": request.user_topic.strip() if request.user_topic else None,
+                "selected_trend": request.selected_trend.strip()
+                if request.selected_trend
+                else None,
                 "max_results": request.max_results,
             }
         )

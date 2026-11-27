@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from backend.app.job_manager import job_manager
-from backend.app.routes import analyze, recommend
+from backend.app.routes import analyze, recommend, trends
 from backend.graph.config import config
 from backend.services.storage import ensure_media_root
 
@@ -38,6 +38,7 @@ def create_app() -> FastAPI:
     media_root = ensure_media_root()
     app.mount("/media", StaticFiles(directory=str(media_root)), name="media")
 
+    app.include_router(trends.router)
     app.include_router(recommend.router)
     app.include_router(analyze.router)
 

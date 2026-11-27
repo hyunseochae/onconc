@@ -8,6 +8,8 @@ import type {
   RecommendRequest,
   RecommendResponse,
   RiskReport,
+  TotalTrendRequest,
+  TotalTrendResponse,
 } from "@/types/api";
 
 // /api/analyze는 전용 스트리밍 Route Handler(src/app/api/analyze/route.ts)로 버퍼링 없이 전송하고,
@@ -20,6 +22,23 @@ export function resolveMediaUrl(url?: string | null): string | null {
     return url;
   }
   return `${API_BASE}${url.startsWith("/") ? url : `/${url}`}`;
+}
+
+export async function fetchTotalTrends(
+  payload: TotalTrendRequest
+): Promise<TotalTrendResponse> {
+  const response = await fetch(`${API_BASE}/api/trends`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(detail || `전체 트렌드 탐색 API 호출 실패 (${response.status})`);
+  }
+
+  return (await response.json()) as TotalTrendResponse;
 }
 
 export async function fetchRecommendations(

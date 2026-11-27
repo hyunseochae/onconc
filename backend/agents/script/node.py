@@ -24,12 +24,15 @@ async def script_node(state: CreatorAgentState) -> dict[str, Any]:
     analysis_report = AnalysisReport.model_validate(report_dict)
     category = state.get("category", "")
     user_topic = state.get("user_topic")
+    selected_video = state.get("selected_video") or {}
+    duration_seconds = selected_video.get("duration_seconds")
 
     script = await asyncio.to_thread(
         run_script_agent,
         analysis_report=analysis_report,
         category=category,
         user_topic=user_topic,
+        duration_seconds=float(duration_seconds) if duration_seconds else None,
     )
     return {
         "generated_script": script.model_dump(),

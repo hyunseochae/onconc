@@ -154,12 +154,15 @@ def _download_lowres_video_temp(video_url: str, temp_dir: Path, video_id: str) -
         raise MediaPipelineError("yt-dlp 패키지가 설치되어 있지 않습니다.") from exc
 
     outtmpl = str(temp_dir / f"{video_id}.%(ext)s")
-    # 키프레임 추출에는 오디오가 불필요하므로 360p/480p 단일 비디오 스트림을 우선 받아 빠르게 처리
+    # 가로(16:9)는 height<=480, 세로 쇼츠(9:16)는 width<=480 기준으로 선명한 저해상도 단일 비디오 스트림 선택
     ydl_opts: dict[str, Any] = {
         "format": (
-            "bestvideo[height<=360][ext=mp4]/best[height<=360][ext=mp4]/"
-            "bestvideo[height<=480][ext=mp4]/best[height<=480][ext=mp4]/"
-            "bestvideo[height<=480]/best[height<=480]/worst"
+            "bestvideo[width<=480][height<=854][ext=mp4]/"
+            "best[width<=480][height<=854][ext=mp4]/"
+            "bestvideo[height<=480][ext=mp4]/"
+            "best[height<=480][ext=mp4]/"
+            "bestvideo[width<=480]/"
+            "best[height<=480]/worst"
         ),
         "outtmpl": outtmpl,
         "quiet": True,
@@ -217,32 +220,55 @@ def _select_sample_timestamps(
     duration_sec: float,
     max_keyframes: int,
 ) -> list[float]:
-    """초반 훅(0~15초)을 우선 확보하면서 전체 영상에서 고르게 타임스탬프를 선별합니다."""
+    """영상 시작(초반 훅)부터 종료 직전(100%)까지 전 구간을 고르게 커버하도록 타임스탬프를 선별합니다."""
     if duration_sec <= 0:
         return [0.0]
 
-    hook_points = [t for t in [1.0, 4.0, 8.0, 13.0] if t < duration_sec]
-    candidates = sorted(set([round(t, 2) for t in (hook_points + scene_timestamps) if 0.0 <= t < duration_sec]))
+    end_anchor = round(max(0.5, duration_sec - 0.8), 2)
+    hook_cutoff = min(15.0, duration_sec * 0.25)
 
-    if len(candidates) < min(6, max_keyframes):
-        count = min(max_keyframes, max(4, int(duration_sec // 10) + 1))
-        step = duration_sec / max(count, 1)
-        uniform = [round(min(duration_sec - 0.5, i * step + 0.5), 2) for i in range(count)]
-        candidates = sorted(set(candidates + [max(0.0, u) for u in uniform]))
+    # 1) 초반 훅 + 종료 직전 앵커 + 균등 커버리지 포인트 보장
+    if not scene_timestamps:
+        uniform_count = max(6, max_keyframes)
+    else:
+        uniform_count = min(max_keyframes, max(6, min(12, int(duration_sec // 5) + 2)))
+    uniform_points = [
+        round(min(end_anchor, (duration_sec * i) / max(uniform_count - 1, 1)), 2)
+        for i in range(uniform_count)
+    ]
+    uniform_points[0] = round(min(0.5, end_anchor), 2)
+    uniform_points[-1] = end_anchor
+    hook_anchors = [t for t in [1.0, 6.0, 13.0] if t < end_anchor]
+
+    raw_scenes = [round(t, 2) for t in scene_timestamps if 0.0 <= t <= end_anchor]
+    candidates = sorted(set(uniform_points + hook_anchors + raw_scenes))
 
     if len(candidates) <= max_keyframes:
         return candidates
 
-    # 초반 훅 프레임 최대 4장은 유지하고 나머지는 균등 간격으로 다운샘플
-    hook_selected = [t for t in candidates if t <= 15.0][:4]
-    rest = [t for t in candidates if t > 15.0]
-    remaining_slots = max(1, max_keyframes - len(hook_selected))
-    if len(rest) <= remaining_slots:
-        return sorted(hook_selected + rest)
+    # 초반 훅 구간에 프레임이 몰리지 않도록 최대 4장까지만 배정하고 나머지는 끝까지 균등 분배
+    hook_candidates = [t for t in candidates if t <= hook_cutoff]
+    rest_candidates = [t for t in candidates if t > hook_cutoff]
 
-    step = len(rest) / remaining_slots
-    sampled_rest = [rest[min(len(rest) - 1, int(i * step))] for i in range(remaining_slots)]
+    hook_slots = min(4, max(2, max_keyframes // 4))
+    if len(hook_candidates) > hook_slots:
+        step = (len(hook_candidates) - 1) / max(hook_slots - 1, 1)
+        hook_selected = [hook_candidates[int(round(i * step))] for i in range(hook_slots)]
+    else:
+        hook_selected = hook_candidates
+
+    remaining_slots = max(2, max_keyframes - len(hook_selected))
+    if len(rest_candidates) <= remaining_slots:
+        sampled_rest = rest_candidates
+    else:
+        # 마지막 프레임(end_anchor)이 반드시 포함되도록 0..len-1 끝점 포함 선형 샘플링
+        step = (len(rest_candidates) - 1) / max(remaining_slots - 1, 1)
+        sampled_rest = [rest_candidates[int(round(i * step))] for i in range(remaining_slots)]
+
     return sorted(set(hook_selected + sampled_rest))
+
+
+KEYFRAME_CACHE_VERSION = 2
 
 
 def extract_keyframes(
@@ -256,7 +282,11 @@ def extract_keyframes(
 
     if use_cache:
         cached = load_json_cache(video_id, "keyframes.json")
-        if cached and cached.get("keyframes"):
+        if (
+            cached
+            and cached.get("cache_version") == KEYFRAME_CACHE_VERSION
+            and cached.get("keyframes")
+        ):
             all_exist = all(
                 frame_url_to_path(kf.get("image_url", "")) is not None
                 for kf in cached["keyframes"]
@@ -282,9 +312,12 @@ def extract_keyframes(
         try:
             fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
             frame_count = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0.0
-            duration_sec = (frame_count / fps) if (fps > 0 and frame_count > 0) else float(meta.get("duration") or 0.0)
+            cv_duration = (frame_count / fps) if (fps > 0 and frame_count > 0) else 0.0
+            meta_duration = float(meta.get("duration") or 0.0)
+            duration_sec = meta_duration if meta_duration > 0 else cv_duration
 
-            scene_timestamps = _detect_scene_timestamps(video_path)
+            # 15분 이하 영상은 PySceneDetect 장면전환 탐지, 15분 초과 장편 영상은 고속 전구간 균등 시크로 수 초 내 완료
+            scene_timestamps = _detect_scene_timestamps(video_path) if duration_sec <= 900.0 else []
             selected_timestamps = _select_sample_timestamps(scene_timestamps, duration_sec, target_max)
 
             keyframes: list[dict[str, Any]] = []
@@ -325,6 +358,7 @@ def extract_keyframes(
         cleanup_temp_media([video_path], temp_dir=temp_dir)
 
     payload = {
+        "cache_version": KEYFRAME_CACHE_VERSION,
         "video_id": video_id,
         "video_url": video_url,
         "video_title": meta.get("title", ""),

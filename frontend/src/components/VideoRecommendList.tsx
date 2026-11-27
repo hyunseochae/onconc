@@ -31,7 +31,7 @@ export function VideoRecommendList({
   return (
     <section className="card">
       <div className="card-title">
-        <h2>2~3단계. 벤치마킹 레퍼런스 영상 선택</h2>
+        <h2>2~3단계. YouTube Trend Agent — 벤치마킹 레퍼런스 영상 선택</h2>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <span className="badge badge-neutral">
             {recommendation.mode === "creator" ? "크리에이터 탐색" : "카테고리 급상승"}

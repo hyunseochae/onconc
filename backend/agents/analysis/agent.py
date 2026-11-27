@@ -220,73 +220,80 @@ def _build_fallback_report(
     )
 
 
+VLM_CACHE_VERSION = 2
+
+
+def _sample_evenly(items: list[KeyframeMeta], max_count: int) -> list[KeyframeMeta]:
+    """첫 프레임(0%)부터 마지막 프레임(100%)까지 반드시 포함해 균등 선별합니다."""
+    if len(items) <= max_count:
+        return items
+    if max_count <= 1:
+        return [items[0]]
+    step = (len(items) - 1) / float(max_count - 1)
+    return [items[int(round(i * step))] for i in range(max_count)]
+
+
 def _run_parallel_vlm_analysis(
     video_id: str,
     keyframes: list[KeyframeMeta],
 ) -> tuple[list[dict[str, Any]], int]:
-    """선별된 핵심 구간에 대해 최대 2회 VLM 분석을 실행하고 결과를 캐싱합니다."""
+    """영상 처음부터 끝(100%)까지 전체 타임라인을 커버하도록 최대 2회 VLM 분석을 실행합니다."""
     if not keyframes or not config.has_openai_key:
         return [], 0
 
     cached_vlm = load_json_cache(video_id, "vlm_analysis.json")
-    if cached_vlm and cached_vlm.get("results"):
+    if (
+        cached_vlm
+        and cached_vlm.get("cache_version") == VLM_CACHE_VERSION
+        and cached_vlm.get("results")
+    ):
         return cached_vlm["results"], int(cached_vlm.get("vlm_calls_used", len(cached_vlm["results"])))
 
     max_ts = max(kf.timestamp_sec for kf in keyframes)
     tasks: list[dict[str, Any]] = []
 
-    if max_ts <= 120.0 or len(keyframes) <= 10:
-        # 2분 이하 영상은 초반 훅 + 본론 대표 프레임 최대 8장을 1회 VLM 호출로 분석 (속도 2x 향상)
-        hook = [kf for kf in keyframes if kf.timestamp_sec <= 15.0][:4]
-        hook_ids = {kf.frame_id for kf in hook}
-        rest = [kf for kf in keyframes if kf.frame_id not in hook_ids]
-        if len(rest) > 4:
-            step = len(rest) / 4.0
-            rest = [rest[min(len(rest) - 1, int(i * step))] for i in range(4)]
-        chosen = (hook + rest)[:8] or keyframes[:8]
-
+    if max_ts <= 90.0 or len(keyframes) <= 10:
+        # 짧은 영상도 첫 프레임(0%) ~ 마지막 프레임(100%)까지 전 구간에서 최대 10장 균등 선택
+        chosen = _sample_evenly(keyframes, 10)
         tasks.append(
             {
                 "video_id_or_url": video_id,
-                "start_sec": 0.0,
-                "end_sec": max(15.0, max_ts + 1.0),
+                "start_sec": chosen[0].timestamp_sec,
+                "end_sec": chosen[-1].timestamp_sec + 0.5,
                 "focus_question": (
-                    "초반 훅(0~15초) 연출·자막·컷편집 특징과 전체 영상의 제품/브랜드 노출(뒷광고), "
-                    "타인 얼굴(초상권), 저작권·과장·안전 리스크 요소를 frame_id와 함께 핵심만 5~7줄로 요약하세요."
+                    f"0초부터 끝({max_ts:.1f}초)까지 전체 영상의 초반 훅, 중반 전개, 결말/마무리 연출과 "
+                    "제품/브랜드 노출(뒷광고), 타인 얼굴(초상권), 저작권·과장·안전 리스크를 "
+                    "타임스탬프와 frame_id 기준으로 전 구간 빠짐없이 요약하세요."
                 ),
                 "frame_ids": [kf.frame_id for kf in chosen],
             }
         )
     else:
-        hook_frames = [kf for kf in keyframes if kf.timestamp_sec <= 15.0][:5]
-        if not hook_frames:
-            hook_frames = keyframes[:5]
-        hook_ids = {kf.frame_id for kf in hook_frames}
-        body_frames = [kf for kf in keyframes if kf.frame_id not in hook_ids]
-        if len(body_frames) > 6:
-            step = len(body_frames) / 6.0
-            body_frames = [body_frames[min(len(body_frames) - 1, int(i * step))] for i in range(6)]
+        # 긴 영상: 1회차=전반부(0~50%), 2회차=후반부(50~100%, 결말 포함)로 전 구간 완전 커버
+        mid_idx = max(1, len(keyframes) // 2)
+        first_half = _sample_evenly(keyframes[:mid_idx], 8)
+        second_half = _sample_evenly(keyframes[mid_idx:], 8)
 
         tasks.append(
             {
                 "video_id_or_url": video_id,
-                "start_sec": 0.0,
-                "end_sec": 15.0,
-                "focus_question": "초반 훅(0~15초) 시선 고정 장치, 자막/그래픽, 컷 전환 특징을 핵심만 4~5줄로 요약하세요.",
-                "frame_ids": [kf.frame_id for kf in hook_frames],
+                "start_sec": first_half[0].timestamp_sec,
+                "end_sec": first_half[-1].timestamp_sec + 0.5,
+                "focus_question": "영상 전반부(초반 훅~중반)의 시선 고정 장치, 자막/편집 스타일, 잠재 리스크 요소를 타임스탬프와 함께 요약하세요.",
+                "frame_ids": [kf.frame_id for kf in first_half],
             }
         )
-        if body_frames:
+        if second_half:
             tasks.append(
                 {
                     "video_id_or_url": video_id,
-                    "start_sec": body_frames[0].timestamp_sec,
-                    "end_sec": body_frames[-1].timestamp_sec + 1.0,
+                    "start_sec": second_half[0].timestamp_sec,
+                    "end_sec": second_half[-1].timestamp_sec + 0.5,
                     "focus_question": (
-                        "본론 편집 패턴과 제품/브랜드 노출(뒷광고), 타인 얼굴(초상권), 저작권, 과장, "
-                        "안전 리스크 의심 장면의 frame_id를 핵심만 4~5줄로 요약하세요."
+                        "영상 후반부(중반~결말/마무리)의 전개, 결론/CTA 연출, 제품/브랜드 노출(뒷광고), "
+                        "타인 얼굴(초상권), 저작권·과장·안전 리스크를 타임스탬프와 함께 요약하세요."
                     ),
-                    "frame_ids": [kf.frame_id for kf in body_frames],
+                    "frame_ids": [kf.frame_id for kf in second_half],
                 }
             )
 
@@ -311,7 +318,12 @@ def _run_parallel_vlm_analysis(
         save_json_cache(
             video_id,
             "vlm_analysis.json",
-            {"video_id": video_id, "vlm_calls_used": calls_used, "results": results},
+            {
+                "cache_version": VLM_CACHE_VERSION,
+                "video_id": video_id,
+                "vlm_calls_used": calls_used,
+                "results": results,
+            },
         )
     return results, calls_used
 
@@ -384,22 +396,32 @@ def run_analysis_agent(
                 if comments_res.get("ok")
                 else []
             )
+            full_duration_sec = (
+                max((kf.timestamp_sec for kf in keyframes), default=0.0)
+                or float(selected_video.get("duration_seconds") or 0.0)
+            )
             payload = {
                 "video_title": video_title,
                 "channel_name": channel_name,
                 "category": category,
                 "user_topic": user_topic or "미지정",
+                "total_duration_sec": round(full_duration_sec, 1),
+                "total_duration_label": format_timestamp(full_duration_sec),
                 "trend_keywords": selected_video.get("trend_keywords", []),
                 "recommend_reason": selected_video.get("reason", ""),
+                "transcript_segments_full_timeline": (
+                    transcript_res.get("segments", []) if transcript_res.get("ok") else []
+                ),
                 "transcript_preview": (
-                    str(transcript_res.get("transcript_preview", ""))[:3000]
+                    str(transcript_res.get("transcript_preview", ""))
                     if transcript_res.get("ok")
                     else ""
                 ),
                 "top_comments": compact_comments,
+                # 처음(0%)부터 끝(100%)까지 추출된 전체 키프레임을 모두 전달
                 "available_keyframes": [
-                    {"ts": kf.timestamp_label, "url": kf.image_url}
-                    for kf in keyframes[:12]
+                    {"ts": kf.timestamp_label, "sec": kf.timestamp_sec, "url": kf.image_url}
+                    for kf in keyframes
                 ],
                 "vlm_visual_analyses": [
                     {
@@ -411,13 +433,18 @@ def run_analysis_agent(
                 ],
             }
 
+            section_guide = (
+                "6~8개" if full_duration_sec >= 480 else ("4~6개" if full_duration_sec >= 180 else "3~4개")
+            )
             llm_out = structured_llm.invoke(
                 [
                     SystemMessage(content=ANALYSIS_STRUCTURED_PROMPT),
                     HumanMessage(
                         content=(
-                            "아래 데이터를 바탕으로 핵심만 간결하고 정확하게 한국어 분석 리포트를 생성하세요. "
-                            "구간(sections)은 3~4개, 각 설명은 1~2문장으로 핵심만 작성하세요.\n\n"
+                            f"영상 전체 길이(00:00 ~ {format_timestamp(full_duration_sec)})를 끝까지 반영해 "
+                            "핵심만 정확하게 한국어 분석 리포트를 생성하세요. "
+                            f"구간(sections)은 00:00부터 종료 시점까지 영상 전체가 끊김 없이 커버되도록 {section_guide}로 나누고, "
+                            "각 설명은 1~2문장으로 작성하세요.\n\n"
                             f"{json.dumps(payload, ensure_ascii=False)}"
                         )
                     ),

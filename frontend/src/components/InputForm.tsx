@@ -1,7 +1,7 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import type { RecommendRequest } from "@/types/api";
+import { FormEvent, useEffect, useState } from "react";
+import type { RecommendRequest, TotalTrendRequest } from "@/types/api";
 
 const PRESET_CATEGORIES = [
   "IT 리뷰",
@@ -13,15 +13,32 @@ const PRESET_CATEGORIES = [
 ];
 
 interface InputFormProps {
-  loading: boolean;
+  loadingTrends: boolean;
+  loadingRecommend: boolean;
+  externalTopic?: string | null;
+  selectedTrend?: string | null;
+  onDiscoverTrends: (request: TotalTrendRequest) => void;
   onSubmit: (request: RecommendRequest) => void;
 }
 
-export function InputForm({ loading, onSubmit }: InputFormProps) {
+export function InputForm({
+  loadingTrends,
+  loadingRecommend,
+  externalTopic,
+  selectedTrend,
+  onDiscoverTrends,
+  onSubmit,
+}: InputFormProps) {
   const [category, setCategory] = useState("IT 리뷰");
   const [benchmarkCreator, setBenchmarkCreator] = useState("");
   const [userTopic, setUserTopic] = useState("");
   const [maxResults, setMaxResults] = useState(4);
+
+  useEffect(() => {
+    if (externalTopic !== undefined && externalTopic !== null) {
+      setUserTopic(externalTopic);
+    }
+  }, [externalTopic]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -30,15 +47,31 @@ export function InputForm({ loading, onSubmit }: InputFormProps) {
       category: category.trim(),
       benchmark_creator: benchmarkCreator.trim() || null,
       user_topic: userTopic.trim() || null,
+      selected_trend: selectedTrend || null,
       max_results: maxResults,
+    });
+  };
+
+  const handleDiscoverTrends = () => {
+    if (!category.trim()) return;
+    onDiscoverTrends({
+      category: category.trim(),
+      benchmark_creator: benchmarkCreator.trim() || null,
+      user_topic: userTopic.trim() || null,
+      max_trends: 4,
     });
   };
 
   return (
     <section className="card">
       <div className="card-title">
-        <h2>1단계. 콘텐츠 정보 입력</h2>
-        <span className="muted">카테고리는 필수, 크리에이터·주제는 선택</span>
+        <div>
+          <h2>1단계. 콘텐츠 정보 입력 &amp; Total Trend 탐색</h2>
+          <p className="muted">
+            주제가 막막하다면 <strong>Total Trend Agent</strong>로 먼저 최신 트렌드를 찾고, 바로{" "}
+            <strong>YouTube Trend Agent</strong>로 벤치마킹 영상을 추천받으세요.
+          </p>
+        </div>
       </div>
 
       <div className="chip-row">
@@ -80,18 +113,18 @@ export function InputForm({ loading, onSubmit }: InputFormProps) {
           </div>
 
           <div className="field">
-            <label htmlFor="topic">내 콘텐츠 주제 (선택)</label>
+            <label htmlFor="topic">내 콘텐츠 주제 (선택 · Total Trend 클릭 시 자동 입력)</label>
             <input
               id="topic"
               type="text"
               value={userTopic}
               onChange={(e) => setUserTopic(e.target.value)}
-              placeholder="예: 5만 원 이하 가성비 키보드 비교"
+              placeholder="직접 입력하거나 Total Trend Agent로 추천받기"
             />
           </div>
 
           <div className="field">
-            <label htmlFor="maxResults">추천 영상 수</label>
+            <label htmlFor="maxResults">추천 유튜브 영상 수</label>
             <select
               id="maxResults"
               value={maxResults}
@@ -104,13 +137,26 @@ export function InputForm({ loading, onSubmit }: InputFormProps) {
           </div>
         </div>
 
-        <button
-          type="submit"
-          className="btn btn-primary"
-          disabled={loading || !category.trim()}
-        >
-          {loading ? "트렌드 영상 탐색 중..." : "트렌드 영상 추천받기"}
-        </button>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={loadingTrends || !category.trim()}
+            onClick={handleDiscoverTrends}
+          >
+            {loadingTrends ? "전체 트렌드 탐색 중..." : "Total Trend Agent로 트렌드 찾기"}
+          </button>
+
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={loadingRecommend || !category.trim()}
+          >
+            {loadingRecommend
+              ? "유튜브 벤치마킹 영상 탐색 중..."
+              : "YouTube Trend Agent로 영상 추천받기"}
+          </button>
+        </div>
       </form>
     </section>
   );

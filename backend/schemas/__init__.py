@@ -11,6 +11,9 @@ from backend.schemas.analysis import (
 from backend.schemas.discovery import (
     RecommendRequest,
     RecommendResponse,
+    TotalTrendRequest,
+    TotalTrendResponse,
+    TrendTopicItem,
     VideoCandidate,
 )
 from backend.schemas.risk import (
@@ -22,6 +25,9 @@ from backend.schemas.risk import (
 from backend.schemas.script import GeneratedScript, ScriptSection
 
 __all__ = [
+    "TotalTrendRequest",
+    "TrendTopicItem",
+    "TotalTrendResponse",
     "RecommendRequest",
     "VideoCandidate",
     "RecommendResponse",

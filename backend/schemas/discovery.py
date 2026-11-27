@@ -7,8 +7,53 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 
+class TotalTrendRequest(BaseModel):
+    """사용자 입력부 Total Trend Agent 요청 스키마."""
+
+    category: str = Field(..., min_length=1, description="콘텐츠 카테고리 (필수)")
+    benchmark_creator: Optional[str] = Field(
+        default=None,
+        description="벤치마킹 크리에이터 채널명 (선택)",
+    )
+    user_topic: Optional[str] = Field(
+        default=None,
+        description="관심 키워드 또는 내 콘텐츠 주제 초안 (선택)",
+    )
+    max_trends: int = Field(
+        default=5,
+        ge=1,
+        le=8,
+        description="탐색할 트렌드 주제 개수",
+    )
+
+
+class TrendTopicItem(BaseModel):
+    """Total Trend Agent가 제안하는 개별 트렌드 주제."""
+
+    trend_id: str = Field(..., description="트렌드 식별자 (예: TREND-01)")
+    keyword: str = Field(..., min_length=1, description="핵심 트렌드 키워드/주제")
+    category_fit: str = Field(default="", description="입력 카테고리와의 연관성")
+    summary: str = Field(..., min_length=1, description="현재 주목받는 이유 요약")
+    suggested_angle: str = Field(..., min_length=1, description="내 콘텐츠 주제로 바로 쓸 기획 각도")
+    source_signals: list[str] = Field(
+        default_factory=list,
+        description="트렌드 근거 신호 (예: YouTube 급상승, 뉴스/검색, 숏폼 포맷)",
+    )
+    heat_score: int = Field(default=80, ge=1, le=100, description="트렌드 화제성 지수 (1~100)")
+
+
+class TotalTrendResponse(BaseModel):
+    """POST /api/trends 응답 스키마."""
+
+    category: str
+    user_topic: Optional[str] = None
+    overall_trend_brief: str = Field(..., description="현재 카테고리 전반의 트렌드 핵심 요약")
+    trends: list[TrendTopicItem] = Field(default_factory=list)
+    is_mock: bool = False
+
+
 class RecommendRequest(BaseModel):
-    """1~2단계 사용자 입력 스키마."""
+    """1~2단계 YouTube Trend Agent 사용자 입력 스키마."""
 
     category: str = Field(..., min_length=1, description="콘텐츠 카테고리 (필수)")
     benchmark_creator: Optional[str] = Field(
@@ -19,11 +64,15 @@ class RecommendRequest(BaseModel):
         default=None,
         description="사용자가 만들고 싶은 콘텐츠 주제 (선택)",
     )
+    selected_trend: Optional[str] = Field(
+        default=None,
+        description="Total Trend Agent에서 사용자가 선택한 트렌드 키워드 (선택)",
+    )
     max_results: int = Field(
         default=5,
         ge=1,
         le=10,
-        description="추천받을 영상 개수",
+        description="추천받을 유튜브 영상 개수",
     )
 
 

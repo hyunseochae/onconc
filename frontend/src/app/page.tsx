@@ -6,9 +6,10 @@ import { AnalysisSummaryCard } from "@/components/AnalysisSummaryCard";
 import { InputForm } from "@/components/InputForm";
 import { RiskReportPanel } from "@/components/RiskReportPanel";
 import { ScriptResultPanel } from "@/components/ScriptResultPanel";
+import { TotalTrendPanel } from "@/components/TotalTrendPanel";
 import { VideoRecommendList } from "@/components/VideoRecommendList";
 import { VisualStoryboardPanel } from "@/components/VisualStoryboardPanel";
-import { fetchRecommendations, streamAnalysis } from "@/lib/api";
+import { fetchRecommendations, fetchTotalTrends, streamAnalysis } from "@/lib/api";
 import type {
   AnalysisReport,
   AnalysisStatusEvent,
@@ -16,12 +17,21 @@ import type {
   RecommendRequest,
   RecommendResponse,
   RiskReport,
+  TotalTrendRequest,
+  TotalTrendResponse,
+  TrendTopicItem,
   VideoCandidate,
 } from "@/types/api";
 
 type DeliverableTab = "all" | "script" | "storyboard" | "report";
 
 export default function HomePage() {
+  const [lastTrendRequest, setLastTrendRequest] = useState<TotalTrendRequest | null>(null);
+  const [loadingTrends, setLoadingTrends] = useState(false);
+  const [totalTrends, setTotalTrends] = useState<TotalTrendResponse | null>(null);
+  const [selectedTrend, setSelectedTrend] = useState<string | null>(null);
+  const [appliedTopic, setAppliedTopic] = useState<string | null>(null);
+
   const [lastRequest, setLastRequest] = useState<RecommendRequest | null>(null);
   const [recommending, setRecommending] = useState(false);
   const [recommendation, setRecommendation] = useState<RecommendResponse | null>(null);
@@ -36,6 +46,24 @@ export default function HomePage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+
+  const handleDiscoverTrends = async (request: TotalTrendRequest) => {
+    setErrorMessage(null);
+    setLoadingTrends(true);
+    setLastTrendRequest(request);
+    setSelectedTrend(null);
+
+    try {
+      const data = await fetchTotalTrends(request);
+      setTotalTrends(data);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Total Trend 탐색 중 오류가 발생했습니다."
+      );
+    } finally {
+      setLoadingTrends(false);
+    }
+  };
 
   const handleRecommend = async (request: RecommendRequest) => {
     setErrorMessage(null);
@@ -52,10 +80,30 @@ export default function HomePage() {
       const data = await fetchRecommendations(request);
       setRecommendation(data);
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "영상 추천 요청 중 오류가 발생했습니다.");
+      setErrorMessage(
+        err instanceof Error ? err.message : "YouTube 영상 추천 요청 중 오류가 발생했습니다."
+      );
     } finally {
       setRecommending(false);
     }
+  };
+
+  const handleApplyTrend = (item: TrendTopicItem) => {
+    setSelectedTrend(item.keyword);
+    setAppliedTopic(item.keyword);
+  };
+
+  const handleSearchYoutubeWithTrend = async (item: TrendTopicItem) => {
+    setSelectedTrend(item.keyword);
+    setAppliedTopic(item.keyword);
+    const category = totalTrends?.category || lastTrendRequest?.category || "IT 리뷰";
+    await handleRecommend({
+      category,
+      benchmark_creator: lastTrendRequest?.benchmark_creator || null,
+      user_topic: item.keyword,
+      selected_trend: item.keyword,
+      max_results: 4,
+    });
   };
 
   const handleSelectVideo = async (video: VideoCandidate) => {
@@ -84,7 +132,7 @@ export default function HomePage() {
           selected_video: video,
           category: lastRequest.category,
           benchmark_creator: lastRequest.benchmark_creator,
-          user_topic: lastRequest.user_topic,
+          user_topic: lastRequest.user_topic || selectedTrend,
         },
         {
           onStatus: (ev) => setStatus(ev),
@@ -114,16 +162,34 @@ export default function HomePage() {
     <main className="container">
       <header className="header">
         <span className="header-badge">ONCONC · Multi-Agent Creator Studio</span>
-        <h1>크리에이터 벤치마킹 &amp; 리스크 사전 감지</h1>
+        <h1>떡상각</h1>
         <p>
-          레퍼런스 영상을 분석해 <strong>대본 초안(.txt)</strong> · <strong>비쥬얼 스토리보드</strong> ·{" "}
-          <strong>분석 리포트(트렌드·성공요인·나락 사전 감지)</strong>를 한 번에 생성합니다.
+          <strong>Total Trend Agent</strong>로 주제를 발굴하고,{" "}
+          <strong>YouTube Trend Agent</strong>로 레퍼런스 영상을 선정해{" "}
+          <strong>대본 초안(.txt) · 비쥬얼 스토리보드 · 분석 리포트</strong>를 생성합니다.
         </p>
       </header>
 
       {errorMessage && <div className="error-banner">{errorMessage}</div>}
 
-      <InputForm loading={recommending} onSubmit={handleRecommend} />
+      <InputForm
+        loadingTrends={loadingTrends}
+        loadingRecommend={recommending}
+        externalTopic={appliedTopic}
+        selectedTrend={selectedTrend}
+        onDiscoverTrends={handleDiscoverTrends}
+        onSubmit={handleRecommend}
+      />
+
+      {totalTrends && (
+        <TotalTrendPanel
+          data={totalTrends}
+          selectedTrendKeyword={selectedTrend}
+          recommending={recommending}
+          onApplyTrend={handleApplyTrend}
+          onSearchYoutubeWithTrend={handleSearchYoutubeWithTrend}
+        />
+      )}
 
       {recommendation && (
         <VideoRecommendList
