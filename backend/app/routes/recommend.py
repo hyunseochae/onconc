@@ -1,0 +1,41 @@
+"""POST /api/recommend (1~3번: 카테고리/크리에이터 -> 추천 영상 N개)."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException
+
+from backend.graph.workflow import discovery_graph
+from backend.schemas.discovery import RecommendRequest, RecommendResponse, VideoCandidate
+
+router = APIRouter(prefix="/api", tags=["recommend"])
+
+
+@router.post("/recommend", response_model=RecommendResponse)
+async def recommend_videos(request: RecommendRequest) -> RecommendResponse:
+    """사용자 입력을 바탕으로 Trend Agent(discovery_graph)를 실행해 추천 영상 목록을 반환합니다."""
+    try:
+        state_out = await discovery_graph.ainvoke(
+            {
+                "category": request.category.strip(),
+                "benchmark_creator": request.benchmark_creator.strip()
+                if request.benchmark_creator
+                else None,
+                "user_topic": request.user_topic.strip() if request.user_topic else None,
+                "max_results": request.max_results,
+            }
+        )
+        videos = [
+            VideoCandidate.model_validate(item)
+            for item in state_out.get("recommended_videos", [])
+        ]
+        mode = state_out.get("recommend_mode", "trending")
+        return RecommendResponse(
+            category=request.category.strip(),
+            benchmark_creator=request.benchmark_creator,
+            user_topic=request.user_topic,
+            mode="creator" if mode == "creator" else "trending",
+            is_mock=bool(state_out.get("trend_is_mock", False)),
+            videos=videos,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"영상 추천 처리 실패: {exc}") from exc

@@ -1,0 +1,22 @@
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+pydantic>=2.9.0
+python-dotenv>=1.0.1
+httpx>=0.27.0
+
+# LangGraph / LangChain / OpenAI
+langgraph>=0.2.60
+langchain>=0.3.0
+langchain-openai>=0.2.0
+openai>=1.50.0
+
+# Media preprocessing (server-safe headless OpenCV)
+youtube-transcript-api>=0.6.2
+yt-dlp>=2024.10.0
+scenedetect>=0.6.4
+opencv-python-headless>=4.10.0.84
+Pillow>=10.4.0
+
+# Testing
+pytest>=8.3.0
+pytest-asyncio>=0.24.0

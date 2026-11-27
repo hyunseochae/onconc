@@ -1,0 +1,134 @@
+{
+  "video_id": "sample_vid_01",
+  "video_url": "https://www.youtube.com/watch?v=sample_vid_01",
+  "video_title": "직접 써보고 비교한 가성비 무선 이어폰 TOP 3 (솔직 리뷰)",
+  "channel_name": "테크인사이트 랩",
+  "transcript_source": "youtube_transcript",
+  "transcript_summary": "5만 원 이하 무선 이어폰 3종을 통화 품질, 노이즈 캔슬링, 착용감 기준으로 2주간 실사용 비교하며, 출퇴근 지하철 소음 테스트와 가격 대비 장단점을 정리합니다.",
+  "target_audience": "5만 원 이하 입문용 무선 이어폰 구매를 고민 중인 20~30대 직장인 및 대학생",
+  "tone_and_manner": "객관적 수치와 직접 체감 후기를 빠르게 교차하는 신뢰감 있는 비교 리뷰 화법",
+  "hook_analysis": {
+    "duration_sec": 15.0,
+    "hook_type": "결과 선공개 + 가격 충격형",
+    "summary": "0~12초 사이에 30만 원대 플래그십과 3만 원대 제품의 지하철 녹음 음질을 바로 비교 들려주며 시청자를 고정시킵니다.",
+    "visual_elements": [
+      "화면 상단 빨간 가격 비교 배지 (30만원 vs 3만원)",
+      "오디오 파형 그래픽과 실시간 자막 강조",
+      "2초 간격 빠른 컷 전환"
+    ],
+    "retention_drivers": [
+      "최종 1위 제품 공개를 영상 후반부까지 보류",
+      "실제 지하철 소음 녹음 비교라는 검증 가능한 실험 제시"
+    ],
+    "keyframe_urls": [
+      "/media/sample_vid_01/frames/frame_001.jpg",
+      "/media/sample_vid_01/frames/frame_002.jpg"
+    ]
+  },
+  "sections": [
+    {
+      "section_title": "오프닝 훅: 블라인드 통화 음질 비교",
+      "start_sec": 0.0,
+      "end_sec": 15.0,
+      "timecode": "00:00 - 00:15",
+      "narrative_summary": "가격표를 숨긴 두 제품의 통화 녹음을 먼저 들려주고, 더 비싼 제품이 무엇인지 질문을 던집니다.",
+      "editing_style": "스플릿 스크린 비교 + 파형 그래픽 + 굵은 고딕 자막",
+      "visual_notes": "제품 3종이 테이블 위에 나란히 배치되며 브랜드 로고가 뚜렷하게 노출됩니다.",
+      "keyframe_urls": [
+        "/media/sample_vid_01/frames/frame_001.jpg",
+        "/media/sample_vid_01/frames/frame_002.jpg"
+      ]
+    },
+    {
+      "section_title": "테스트 기준 및 제품 3종 핵심 스펙 비교",
+      "start_sec": 15.0,
+      "end_sec": 165.0,
+      "timecode": "00:15 - 02:45",
+      "narrative_summary": "착용감, 노이즈 캔슬링, 배터리 실측 결과를 표로 비교하며 각 제품의 치명적 단점을 1개씩 짚습니다.",
+      "editing_style": "비교 표 오버레이 + 클로즈업 인서트 B-roll",
+      "visual_notes": "더보기란 구매 링크를 언급하는 장면에서 자막에 협찬 여부가 명시되지 않았습니다.",
+      "keyframe_urls": [
+        "/media/sample_vid_01/frames/frame_003.jpg"
+      ]
+    },
+    {
+      "section_title": "상황별 최종 추천 및 마무리",
+      "start_sec": 165.0,
+      "end_sec": 365.0,
+      "timecode": "02:45 - 06:05",
+      "narrative_summary": "통화 위주/음악 위주/운동용으로 추천 대상을 나누어 정리하고 댓글 투표를 유도합니다.",
+      "editing_style": "3분할 요약 카드 + 고정 댓글 안내",
+      "visual_notes": "야외 착용 테스트 컷에서 배경 행인 얼굴 일부가 모자이크 없이 지나갑니다.",
+      "keyframe_urls": [
+        "/media/sample_vid_01/frames/frame_004.jpg"
+      ]
+    }
+  ],
+  "editing_patterns": [
+    "초반 15초 내 블라인드 실험 결과 선공개",
+    "제품별 장점 2개 + 단점 1개 균형 배치",
+    "핵심 수치 비교 시 화면 절반 표 오버레이 활용"
+  ],
+  "success_factors": [
+    "실제 지하철 소음 녹음 등 체감 가능한 검증 방식",
+    "단점을 숨기지 않는 솔직 비교 포맷으로 댓글 토론 활성화"
+  ],
+  "audience_reaction_summary": "지하철 통화 테스트가 실용적이라는 호평이 많으나, 일부 댓글에서 구매 링크가 제휴/협찬인지 묻는 반응이 확인됩니다.",
+  "potential_risk_hints": [
+    {
+      "category": "뒷광고/표시광고",
+      "timestamp_sec": 95.0,
+      "timecode": "01:35",
+      "description": "더보기란 구매 링크를 강조하지만 제휴 수수료 또는 협찬 여부 고지가 영상 내 자막에서 확인되지 않습니다.",
+      "evidence_frame_url": "/media/sample_vid_01/frames/frame_003.jpg",
+      "severity_hint": "high"
+    },
+    {
+      "category": "초상권/개인정보",
+      "timestamp_sec": 210.0,
+      "timecode": "03:30",
+      "description": "야외 착용 테스트 B-roll 장면에서 배경 행인의 얼굴이 블러 처리 없이 노출되었습니다.",
+      "evidence_frame_url": "/media/sample_vid_01/frames/frame_004.jpg",
+      "severity_hint": "medium"
+    }
+  ],
+  "keyframes": [
+    {
+      "frame_id": "frame_001",
+      "timestamp_sec": 2.0,
+      "timestamp_label": "00:02",
+      "scene_index": 0,
+      "image_url": "/media/sample_vid_01/frames/frame_001.jpg",
+      "width": 768,
+      "height": 432
+    },
+    {
+      "frame_id": "frame_002",
+      "timestamp_sec": 11.0,
+      "timestamp_label": "00:11",
+      "scene_index": 1,
+      "image_url": "/media/sample_vid_01/frames/frame_002.jpg",
+      "width": 768,
+      "height": 432
+    },
+    {
+      "frame_id": "frame_003",
+      "timestamp_sec": 95.0,
+      "timestamp_label": "01:35",
+      "scene_index": 2,
+      "image_url": "/media/sample_vid_01/frames/frame_003.jpg",
+      "width": 768,
+      "height": 432
+    },
+    {
+      "frame_id": "frame_004",
+      "timestamp_sec": 210.0,
+      "timestamp_label": "03:30",
+      "scene_index": 3,
+      "image_url": "/media/sample_vid_01/frames/frame_004.jpg",
+      "width": 768,
+      "height": 432
+    }
+  ],
+  "vlm_calls_used": 2
+}

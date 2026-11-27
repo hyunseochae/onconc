@@ -1,0 +1,176 @@
+// backend/schemas/*.py와 1:1 대응하는 TypeScript 타입 정의
+
+export interface RecommendRequest {
+  category: string;
+  benchmark_creator?: string | null;
+  user_topic?: string | null;
+  max_results?: number;
+}
+
+export interface VideoCandidate {
+  video_id: string;
+  url: string;
+  title: string;
+  channel_name: string;
+  thumbnail_url?: string | null;
+  published_at?: string | null;
+  view_count?: number | null;
+  duration_seconds?: number | null;
+  reason: string;
+  trend_keywords: string[];
+}
+
+export interface RecommendResponse {
+  category: string;
+  benchmark_creator?: string | null;
+  user_topic?: string | null;
+  mode: "trending" | "creator";
+  is_mock: boolean;
+  videos: VideoCandidate[];
+}
+
+export interface AnalyzeRequest {
+  selected_video: VideoCandidate;
+  category: string;
+  benchmark_creator?: string | null;
+  user_topic?: string | null;
+}
+
+export interface KeyframeMeta {
+  frame_id: string;
+  timestamp_sec: number;
+  timestamp_label: string;
+  scene_index: number;
+  image_url: string;
+  width?: number | null;
+  height?: number | null;
+}
+
+export interface HookAnalysis {
+  duration_sec: number;
+  hook_type: string;
+  summary: string;
+  visual_elements: string[];
+  retention_drivers: string[];
+  keyframe_urls: string[];
+}
+
+export interface SectionBreakdown {
+  section_title: string;
+  start_sec: number;
+  end_sec: number;
+  timecode: string;
+  narrative_summary: string;
+  editing_style: string;
+  visual_notes: string;
+  keyframe_urls: string[];
+}
+
+export interface PotentialRiskHint {
+  category: string;
+  timestamp_sec?: number | null;
+  timecode?: string | null;
+  description: string;
+  evidence_frame_url?: string | null;
+  severity_hint: "low" | "medium" | "high";
+}
+
+export interface AnalysisReport {
+  video_id: string;
+  video_url: string;
+  video_title: string;
+  channel_name: string;
+  transcript_source: "youtube_transcript" | "whisper_stt" | "unavailable";
+  transcript_summary: string;
+  target_audience: string;
+  tone_and_manner: string;
+  hook_analysis: HookAnalysis;
+  sections: SectionBreakdown[];
+  editing_patterns: string[];
+  success_factors: string[];
+  audience_reaction_summary: string;
+  potential_risk_hints: PotentialRiskHint[];
+  keyframes: KeyframeMeta[];
+  vlm_calls_used: number;
+}
+
+export interface ScriptSection {
+  section_title: string;
+  timecode: string;
+  purpose: string;
+  narration: string;
+  shooting_guide: string;
+  editing_guide: string;
+  benchmark_reference?: string | null;
+}
+
+export interface GeneratedScript {
+  title_ideas: string[];
+  thumbnail_copy: string;
+  concept_summary: string;
+  target_duration: string;
+  applied_benchmark_points: string[];
+  sections: ScriptSection[];
+  cta_closing: string;
+  is_mock: boolean;
+}
+
+export type RiskCategory =
+  | "뒷광고/표시광고"
+  | "저작권"
+  | "초상권/개인정보"
+  | "혐오/비하/차별"
+  | "허위/과장 정보"
+  | "안전/위험행동"
+  | "기타 논란";
+
+export interface RiskItem {
+  risk_id: string;
+  category: RiskCategory;
+  severity: "low" | "medium" | "high" | "critical";
+  source: "original_video" | "generated_script" | "both";
+  title: string;
+  description: string;
+  timecode?: string | null;
+  script_excerpt?: string | null;
+  evidence_frame_url?: string | null;
+  policy_or_law_ref?: string | null;
+}
+
+export interface SimulatedComment {
+  persona: string;
+  comment: string;
+  trigger_point: string;
+  expected_sentiment: "critical" | "sarcastic" | "angry" | "skeptical";
+}
+
+export interface Mitigation {
+  issue_ref: string;
+  action_type:
+    | "rewrite_script"
+    | "add_disclaimer"
+    | "blur_or_cut"
+    | "fact_check"
+    | "license_check"
+    | "safety_warning";
+  before_example?: string | null;
+  after_example?: string | null;
+  guidance: string;
+}
+
+export interface RiskReport {
+  overall_risk_score: number;
+  risk_level: "safe" | "caution" | "warning" | "danger";
+  summary: string;
+  risk_items: RiskItem[];
+  simulated_comments: SimulatedComment[];
+  mitigations: Mitigation[];
+  pre_upload_checklist: string[];
+}
+
+export interface AnalysisStatusEvent {
+  job_id: string;
+  step: "queued" | "analysis" | "script" | "risk" | "done";
+  progress: number;
+  message: string;
+}
