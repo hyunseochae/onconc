@@ -32,7 +32,7 @@ export function VideoRecommendList({
     <section className="card">
       <div className="card-title">
         <div>
-          <h2>2~3단계. YouTube Trend Agent — 벤치마킹 레퍼런스 영상 선택</h2>
+          <h2>YouTube Trend Agent — 벤치마킹 레퍼런스 영상 선택</h2>
           {recommendation.search_query_used && (
             <p className="muted">적용된 YouTube 검색어: &ldquo;{recommendation.search_query_used}&rdquo;</p>
           )}
@@ -88,7 +88,7 @@ export function VideoRecommendList({
                     )}
                     {video.outlier_ratio != null && video.outlier_ratio >= 1.2 && (
                       <span className="badge badge-caution">
-                        구독자 대비 {video.outlier_ratio.toFixed(1)}배 떡상
+                        구독자 대비 {video.outlier_ratio.toFixed(1)}배 성과
                       </span>
                     )}
                     {video.like_rate != null && (
@@ -98,7 +98,7 @@ export function VideoRecommendList({
                     )}
                   </div>
                 )}
-                <p style={{ fontSize: 13, color: "#dbe4ff", flex: 1 }}>
+                <p style={{ fontSize: 13, color: "var(--text-secondary)", flex: 1 }}>
                   {video.reason}
                 </p>
 

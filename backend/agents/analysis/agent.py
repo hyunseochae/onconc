@@ -382,7 +382,7 @@ def run_analysis_agent(
         return stats
 
     if on_progress:
-        on_progress(18, "5단계: 자막·키프레임·좋아요 상위 30개 댓글을 병렬로 수집 중입니다...")
+        on_progress(18, "Analysis Agent: 자막·키프레임·좋아요 상위 30개 댓글을 병렬로 수집 중입니다...")
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         f_transcript = pool.submit(fetch_transcript_tool.invoke, {"video_url": video_url})
@@ -414,13 +414,13 @@ def run_analysis_agent(
     if on_progress:
         on_progress(
             32,
-            f"5단계: 키프레임 {len(keyframes)}장 확보 완료 → 핵심 구간 VLM 시각 분석 중...",
+            f"Analysis Agent: 키프레임 {len(keyframes)}장 확보 완료 → 핵심 구간 VLM 시각 분석 중...",
         )
 
     vlm_results, vlm_calls = _run_parallel_vlm_analysis(video_id, keyframes)
 
     if on_progress:
-        on_progress(44, "5단계: 멀티모달 분석 리포트를 구조화 중입니다...")
+        on_progress(44, "Analysis Agent: 멀티모달 분석 리포트를 구조화 중입니다...")
 
     if config.has_openai_key:
         try:

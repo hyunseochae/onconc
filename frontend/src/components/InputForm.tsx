@@ -1,22 +1,49 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent } from "react";
 import type { RecommendRequest, TotalTrendRequest, VideoFormat } from "@/types/api";
 
 const PRESET_CATEGORIES = [
   "IT 리뷰",
-  "요리/먹방",
-  "뷰티/패션",
+  "요리",
+  "먹방",
+  "뷰티",
+  "패션",
   "재테크/경제",
   "브이로그",
   "운동/건강",
+  "여행",
 ];
+
+export type TargetGender = "all" | "male" | "female";
+
+const GENDER_FILTER_REGEX = /패션|코디|룩북|뷰티|화장품|메이크업|스킨케어/;
+
+function supportsGenderFilter(category: string): boolean {
+  return GENDER_FILTER_REGEX.test(category.trim());
+}
+
+function applyGenderToCategory(category: string, gender: TargetGender): string {
+  const base = category.trim().replace(/^(남성|남자|여성|여자)\s+/, "");
+  if (!supportsGenderFilter(base) || gender === "all") return category.trim();
+  return `${gender === "male" ? "남성" : "여성"} ${base}`;
+}
 
 interface InputFormProps {
   loadingTrends: boolean;
   loadingRecommend: boolean;
   videoFormat: VideoFormat;
   onFormatChange: (format: VideoFormat) => void;
+  category: string;
+  onCategoryChange: (value: string) => void;
+  targetGender: TargetGender;
+  onTargetGenderChange: (value: TargetGender) => void;
+  benchmarkCreator: string;
+  onBenchmarkCreatorChange: (value: string) => void;
+  userTopic: string;
+  onUserTopicChange: (value: string) => void;
+  maxResults: number;
+  onMaxResultsChange: (value: number) => void;
   externalTopic?: string | null;
   selectedTrend?: string | null;
   selectedSearchQuery?: string | null;
@@ -29,31 +56,33 @@ export function InputForm({
   loadingRecommend,
   videoFormat,
   onFormatChange,
+  category,
+  onCategoryChange,
+  targetGender,
+  onTargetGenderChange,
+  benchmarkCreator,
+  onBenchmarkCreatorChange,
+  userTopic,
+  onUserTopicChange,
+  maxResults,
+  onMaxResultsChange,
   externalTopic,
   selectedTrend,
   selectedSearchQuery,
   onDiscoverTrends,
   onSubmit,
 }: InputFormProps) {
-  const [category, setCategory] = useState("IT 리뷰");
-  const [benchmarkCreator, setBenchmarkCreator] = useState("");
-  const [userTopic, setUserTopic] = useState("");
-  const [maxResults, setMaxResults] = useState(4);
-
-  useEffect(() => {
-    if (externalTopic !== undefined && externalTopic !== null) {
-      setUserTopic(externalTopic);
-    }
-  }, [externalTopic]);
+  const showGenderFilter = supportsGenderFilter(category);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!category.trim()) return;
+    const effectiveCategory = applyGenderToCategory(category, targetGender);
     const trimmedTopic = userTopic.trim() || null;
     const useTrendQuery =
       Boolean(selectedSearchQuery) && Boolean(trimmedTopic) && trimmedTopic === externalTopic;
     onSubmit({
-      category: category.trim(),
+      category: effectiveCategory,
       video_format: videoFormat,
       benchmark_creator: benchmarkCreator.trim() || null,
       user_topic: trimmedTopic,
@@ -65,8 +94,9 @@ export function InputForm({
 
   const handleDiscoverTrends = () => {
     if (!category.trim()) return;
+    const effectiveCategory = applyGenderToCategory(category, targetGender);
     onDiscoverTrends({
-      category: category.trim(),
+      category: effectiveCategory,
       video_format: videoFormat,
       benchmark_creator: benchmarkCreator.trim() || null,
       user_topic: userTopic.trim() || null,
@@ -78,89 +108,133 @@ export function InputForm({
     <section className="card">
       <div className="card-title">
         <div>
-          <h2>1단계. 포맷 · 콘텐츠 정보 입력 &amp; Total Trend 탐색</h2>
+          <h2>어떤 영상을 만들까요?</h2>
           <p className="muted">
-            먼저 <strong>숏츠 / 롱폼</strong> 포맷을 고르면 추천 유튜브 영상과 최종 스토리보드 길이가 자동으로 맞춰집니다.
+            아직 주제가 없다면 카테고리만 선택해 <strong>Total Trend Agent</strong>로 트렌드 키워드를 먼저 탐색해 보세요.
           </p>
         </div>
       </div>
 
       {/* 콘텐츠 포맷 선택 (숏츠 vs 롱폼) */}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 14, alignItems: "center" }}>
-        <span style={{ fontSize: 13, fontWeight: 700, color: "#cbd5e1", marginRight: 4 }}>
-          제작 포맷
-        </span>
-        <button
-          type="button"
-          className={`tab-btn ${videoFormat === "shorts" ? "active" : ""}`}
-          onClick={() => onFormatChange("shorts")}
-        >
-          숏츠 (세로형 · 최대 3분)
-        </button>
-        <button
-          type="button"
-          className={`tab-btn ${videoFormat === "longform" ? "active" : ""}`}
-          onClick={() => onFormatChange("longform")}
-        >
-          롱폼 (가로형 일반 영상)
-        </button>
+      <div className="format-bar">
+        <span className="input-bar-label">제작 포맷</span>
+        <div className="format-toggle" role="group" aria-label="제작 포맷 선택">
+          <button
+            type="button"
+            className={`tab-btn ${videoFormat === "shorts" ? "active" : ""}`}
+            onClick={() => onFormatChange("shorts")}
+          >
+            Short-form
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${videoFormat === "longform" ? "active" : ""}`}
+            onClick={() => onFormatChange("longform")}
+          >
+            Long-form
+          </button>
+        </div>
       </div>
 
-      <div className="chip-row">
-        {PRESET_CATEGORIES.map((item) => (
-          <button
-            key={item}
-            type="button"
-            className={`chip ${category === item ? "active" : ""}`}
-            onClick={() => setCategory(item)}
-          >
-            {item}
-          </button>
-        ))}
+      <div className="input-toolbar">
+        <div className="category-bar">
+          <span className="input-bar-label">빠른 카테고리</span>
+          <div className="chip-row">
+            {PRESET_CATEGORIES.map((item) => (
+              <button
+                key={item}
+                type="button"
+                className={`chip ${category === item ? "active" : ""}`}
+                onClick={() => {
+                  onCategoryChange(item);
+                  if (!supportsGenderFilter(item)) onTargetGenderChange("all");
+                }}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {showGenderFilter && (
+          <div className="subfilter-bar">
+            <span className="input-bar-label">타겟 성별</span>
+            <div className="chip-row" role="group" aria-label="타겟 성별 선택">
+              {(
+                [
+                  ["all", "전체"],
+                  ["male", "남성"],
+                  ["female", "여성"],
+                ] as [TargetGender, string][]
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`chip chip-sub ${targetGender === id ? "active" : ""}`}
+                  onClick={() => onTargetGenderChange(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       <form onSubmit={handleSubmit}>
         <div className="form-grid">
           <div className="field">
-            <label htmlFor="category">콘텐츠 카테고리 (필수)</label>
+            <div className="field-label-row">
+              <label htmlFor="category">콘텐츠 카테고리</label>
+              <span className="field-tag required">필수</span>
+            </div>
             <input
               id="category"
               type="text"
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
+              onChange={(e) => onCategoryChange(e.target.value)}
               placeholder="예: IT 리뷰, 요리, 뷰티"
               required
             />
           </div>
 
           <div className="field">
-            <label htmlFor="creator">벤치마킹 크리에이터 (선택)</label>
+            <div className="field-label-row">
+              <label htmlFor="creator">벤치마킹 크리에이터</label>
+              <span className="field-tag">선택</span>
+            </div>
             <input
               id="creator"
               type="text"
               value={benchmarkCreator}
-              onChange={(e) => setBenchmarkCreator(e.target.value)}
+              onChange={(e) => onBenchmarkCreatorChange(e.target.value)}
               placeholder="비워두면 카테고리 급상승 영상 추천"
             />
           </div>
 
           <div className="field">
-            <label htmlFor="topic">내 콘텐츠 주제 (선택 · Total Trend 클릭 시 자동 입력)</label>
+            <div className="field-label-row">
+              <label htmlFor="topic">내 콘텐츠 주제</label>
+              <span className="field-hint">선택 · Total Trend 클릭 시 자동 입력</span>
+            </div>
             <input
               id="topic"
               type="text"
               value={userTopic}
-              onChange={(e) => setUserTopic(e.target.value)}
+              onChange={(e) => onUserTopicChange(e.target.value)}
               placeholder="직접 입력하거나 Total Trend Agent로 추천받기"
             />
           </div>
 
           <div className="field">
-            <label htmlFor="maxResults">추천 유튜브 영상 수</label>
+            <div className="field-label-row">
+              <label htmlFor="maxResults">추천 유튜브 영상 수</label>
+              <span className="field-hint">최대 5개</span>
+            </div>
             <select
               id="maxResults"
               value={maxResults}
-              onChange={(e) => setMaxResults(Number(e.target.value))}
+              onChange={(e) => onMaxResultsChange(Number(e.target.value))}
             >
               <option value={3}>3개</option>
               <option value={4}>4개</option>
@@ -169,7 +243,7 @@ export function InputForm({
           </div>
         </div>
 
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+        <div className="form-actions">
           <button
             type="button"
             className="btn btn-secondary"

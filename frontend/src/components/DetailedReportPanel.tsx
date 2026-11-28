@@ -5,9 +5,9 @@ import type { AnalysisReport } from "@/types/api";
 
 export function DetailedReportPanel({ report }: { report: AnalysisReport }) {
   return <section className="card result-panel detail-report">
-    <div className="card-title"><div><h2>4. 상세 리포트</h2><p className="muted">Analysis Agent가 원본 영상에서 확인한 자막·장면·키프레임 근거를 자세히 봅니다.</p></div><span className="badge badge-neutral">5단계 분석 원자료</span></div>
+    <div className="card-title"><div><h2>4. 상세 리포트</h2><p className="muted">Analysis Agent가 원본 영상에서 확인한 자막·장면·키프레임 근거를 자세히 봅니다.</p></div><span className="badge badge-neutral">분석 원자료</span></div>
 
-    <div className="agent-output-steps"><article><span>5</span><div><b>Analysis Agent</b><p>원본 자막·댓글·키프레임을 수집해 훅, 구간별 전개와 편집 패턴을 분석</p></div></article><article><span>6</span><div><b>원문 결과 정리</b><p>새 대본을 생성하지 않고, 추출된 원본 대사와 분석 장면을 결과 화면에 연결</p></div></article><article><span>7</span><div><b>Risk Agent</b><p>원본 영상의 위험 신호와 근거 프레임을 점검</p></div></article></div>
+    <div className="agent-output-steps"><article><span>1</span><div><b>Analysis Agent</b><p>원본 자막·댓글·키프레임을 수집해 훅, 구간별 전개와 편집 패턴을 분석</p></div></article><article><span>2</span><div><b>Script Agent</b><p>추출된 원본 대사와 분석 장면을 바탕으로 스토리보드와 촬영 대본을 구성</p></div></article><article><span>3</span><div><b>Risk Agent</b><p>원본 영상의 위험 신호와 근거 프레임을 점검</p></div></article></div>
 
     <div className="detail-metadata-grid"><article><span>영상 제목</span><strong>{report.video_title}</strong></article><article><span>채널</span><strong>{report.channel_name || "확인 불가"}</strong></article><article><span>자막 출처</span><strong>{report.transcript_source === "youtube_transcript" ? "YouTube 자막" : report.transcript_source === "whisper_stt" ? "음성 인식(STT)" : "확인 불가"}</strong></article><article><span>VLM 호출</span><strong>{report.vlm_calls_used}/2회</strong></article><article><span>대상 시청자</span><strong>{report.target_audience || "확인 불가"}</strong></article><article><span>톤앤매너</span><strong>{report.tone_and_manner || "확인 불가"}</strong></article></div>
 

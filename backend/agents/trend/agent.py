@@ -208,6 +208,83 @@ def _enrich_quality_metrics(videos: list[dict[str, Any]]) -> list[dict[str, Any]
     return enriched
 
 
+_MALE_TARGET_CUES = ("남성", "남자", "남친", "옴므", "맨즈", "그루밍", "남대생", "남고생", "아재", "오빠", "형")
+_FEMALE_TARGET_CUES = ("여성", "여자", "여친", "언니", "원피스", "스커트", "치마", "블라우스", "핸드백", "미니백", "네일", "속눈썹", "브라", "임부복", "워킹맘", "레깅스")
+_FEMALE_STRICT_EXCLUDE = ("여성", "여자", "언니", "여친룩", "원피스", "스커트", "치마", "블라우스", "핸드백", "미니백", "네일", "속눈썹", "브라", "임부복", "워킹맘", "오피스룩", "하객룩")
+_MALE_STRICT_EXCLUDE = ("남성", "남자", "남친룩", "옴므", "맨즈", "그루밍", "면도", "포마드", "수염", "아재", "남대생", "남고생")
+
+
+def _extract_target_gender(category: str, user_topic: Optional[str] = None) -> Optional[str]:
+    """카테고리/주제에서 명시적 타겟 성별('male' | 'female' | None)을 추출합니다."""
+    cat = (category or "").strip()
+    topic = (user_topic or "").strip()
+    has_male = any(tok in cat for tok in ("남성", "남자"))
+    has_female = any(tok in cat for tok in ("여성", "여자"))
+    if has_male and not has_female:
+        return "male"
+    if has_female and not has_male:
+        return "female"
+    topic_male = any(tok in topic for tok in ("남성", "남자", "남친룩", "옴므", "맨즈"))
+    topic_female = any(tok in topic for tok in ("여성", "여자", "여친룩", "원피스", "스커트"))
+    if topic_male and not topic_female:
+        return "male"
+    if topic_female and not topic_male:
+        return "female"
+    return None
+
+
+def _enforce_gender_query(query: str, target_gender: Optional[str]) -> str:
+    """타겟 성별이 지정된 경우 YouTube 검색어에 '남자'/'여자'를 강제 포함해 반대 성별 유입을 차단합니다."""
+    cleaned = (query or "").strip()
+    if not cleaned or not target_gender:
+        return cleaned
+    if target_gender == "male" and not any(tok in cleaned for tok in ("남자", "남성", "남친", "옴므", "맨즈")):
+        return f"남자 {cleaned}"
+    if target_gender == "female" and not any(tok in cleaned for tok in ("여자", "여성", "여친")):
+        return f"여자 {cleaned}"
+    return cleaned
+
+
+def _filter_by_target_gender(
+    videos: list[dict[str, Any]],
+    target_gender: Optional[str],
+) -> list[dict[str, Any]]:
+    """타겟 성별이 지정된 경우 반대 성별 키워드 영상을 1차 제외하고 타겟 성별 명시 영상에 가산점을 줍니다."""
+    if not videos or not target_gender:
+        return videos
+
+    filtered: list[dict[str, Any]] = []
+    for v in videos:
+        blob = f"{v.get('title', '')} {v.get('channel_name', '')} {v.get('description', '')}"
+        if target_gender == "male":
+            if any(tok in blob for tok in _FEMALE_STRICT_EXCLUDE) and not any(
+                tok in blob for tok in ("남자", "남성", "남녀공용", "유니섹스")
+            ):
+                continue
+            item = dict(v)
+            score = float(item.get("quant_quality_score", 50.0))
+            if any(tok in blob for tok in _MALE_TARGET_CUES):
+                score = min(100.0, score + 14.0)
+            item["quant_quality_score"] = round(score, 1)
+            filtered.append(item)
+        elif target_gender == "female":
+            if any(tok in blob for tok in _MALE_STRICT_EXCLUDE) and not any(
+                tok in blob for tok in ("여자", "여성", "남녀공용", "유니섹스")
+            ):
+                continue
+            item = dict(v)
+            score = float(item.get("quant_quality_score", 50.0))
+            if any(tok in blob for tok in _FEMALE_TARGET_CUES):
+                score = min(100.0, score + 14.0)
+            item["quant_quality_score"] = round(score, 1)
+            filtered.append(item)
+
+    if not filtered:
+        return videos
+    filtered.sort(key=lambda x: float(x.get("quant_quality_score", 0.0)), reverse=True)
+    return filtered
+
+
 def _apply_quality_floor(
     videos: list[dict[str, Any]],
     max_results: int,
@@ -340,6 +417,9 @@ def _rank_and_filter_with_llm(
                 allow_duplicates=False,
             )
         )
+        target_gender = _extract_target_gender(category, user_topic)
+        # 성별 타겟이 지정된 경우 썸네일 이미지(detail="low")를 함께 넘겨 출연자/착장 성별을 시각적으로 교차 검증
+        eval_pool = pre_diverse[:12] if target_gender else pre_diverse
         compact_videos = [
             {
                 "video_id": v["video_id"],
@@ -354,7 +434,7 @@ def _rank_and_filter_with_llm(
                 "duration_seconds": v.get("duration_seconds"),
                 "description": (v.get("description") or "")[:100],
             }
-            for v in pre_diverse
+            for v in eval_pool
         ]
 
         user_prompt = TREND_USER_PROMPT_TEMPLATE.format(
@@ -366,12 +446,44 @@ def _rank_and_filter_with_llm(
             max_results=max_results,
             raw_videos_json=json.dumps(compact_videos, ensure_ascii=False),
         )
-        batch = llm.invoke(
-            [
-                SystemMessage(content=TREND_SYSTEM_PROMPT),
-                HumanMessage(content=user_prompt),
+
+        batch: Any = None
+        if target_gender in {"male", "female"}:
+            gender_ko = "남성(남자 출연자·남성복/남성용)" if target_gender == "male" else "여성(여자 출연자·여성복/여성용)"
+            opp_ko = "여성(여자 출연자·여성복)" if target_gender == "male" else "남성(남자 출연자·남성복)"
+            mm_blocks: list[dict[str, Any]] = [
+                {
+                    "type": "text",
+                    "text": (
+                        f"{user_prompt}\n\n"
+                        f"[썸네일 시각 검증 필수 지시]\n"
+                        f"사용자는 **{gender_ko}** 콘텐츠를 원합니다. "
+                        f"제목에 성별 표기가 없더라도 아래 각 영상의 썸네일 속 출연자/착용 모델이 {opp_ko}이면 "
+                        f"반드시 `is_relevant: false`, `relevance_score: 15`로 제외하세요."
+                    ),
+                }
             ]
-        )
+            for v in eval_pool:
+                thumb = v.get("thumbnail_url") or f"https://i.ytimg.com/vi/{v['video_id']}/hqdefault.jpg"
+                mm_blocks.append({"type": "text", "text": f"video_id={v['video_id']} | 제목={v['title']} | 채널={v['channel_name']}"})
+                mm_blocks.append({"type": "image_url", "image_url": {"url": thumb, "detail": "low"}})
+            try:
+                batch = llm.invoke(
+                    [
+                        SystemMessage(content=TREND_SYSTEM_PROMPT),
+                        HumanMessage(content=mm_blocks),
+                    ]
+                )
+            except Exception:
+                batch = None
+
+        if not isinstance(batch, _VideoRelevanceBatch):
+            batch = llm.invoke(
+                [
+                    SystemMessage(content=TREND_SYSTEM_PROMPT),
+                    HumanMessage(content=user_prompt),
+                ]
+            )
         if not isinstance(batch, _VideoRelevanceBatch):
             return None
 
@@ -612,8 +724,10 @@ def run_trend_agent(
             videos=mocks,
         )
 
-    # 3) 2-트랙 병렬 후보 수집 + 구독자/떡상지수/좋아요율 계산 + 단계적 품질 컷
-    primary_query = (search_query or "").strip() or build_clean_youtube_query(category, user_topic, max_tokens=4)
+    # 3) 2-트랙 병렬 후보 수집 + 구독자/떡상지수/좋아요율 계산 + 타겟 성별 필터 + 단계적 품질 컷
+    target_gender = _extract_target_gender(category, user_topic)
+    base_query = (search_query or "").strip() or build_clean_youtube_query(category, user_topic, max_tokens=4)
+    primary_query = _enforce_gender_query(base_query, target_gender)
     pool_size = 16
     ok, raw_videos = _search_candidates(
         mode=mode,
@@ -630,7 +744,8 @@ def run_trend_agent(
 
     if raw_videos:
         quality_enriched = _enrich_quality_metrics(raw_videos)
-        quality_pool = _apply_quality_floor(quality_enriched, max_results=max_results)
+        gender_filtered = _filter_by_target_gender(quality_enriched, target_gender)
+        quality_pool = _apply_quality_floor(gender_filtered, max_results=max_results)
 
         filtered = _rank_and_filter_with_llm(
             raw_videos=quality_pool,
@@ -665,7 +780,10 @@ def run_trend_agent(
 
     # 4) 1차 검색에서 통과 영상이 0건이면 핵심 2단어로 축약해 1회 자동 재검색 (trending 모드)
     if not candidates and mode == "trending":
-        relaxed_query = build_clean_youtube_query(category, user_topic, max_tokens=2)
+        relaxed_query = _enforce_gender_query(
+            build_clean_youtube_query(category, user_topic, max_tokens=2),
+            target_gender,
+        )
         if relaxed_query and relaxed_query != primary_query:
             used_query = relaxed_query
             ok2, retry_videos = _search_candidates(
@@ -680,7 +798,8 @@ def run_trend_agent(
             ok = ok or ok2
             if retry_videos:
                 retry_enriched = _enrich_quality_metrics(retry_videos)
-                retry_pool = _apply_quality_floor(retry_enriched, max_results=max_results)
+                retry_gendered = _filter_by_target_gender(retry_enriched, target_gender)
+                retry_pool = _apply_quality_floor(retry_gendered, max_results=max_results)
                 filtered_retry = _rank_and_filter_with_llm(
                     raw_videos=retry_pool,
                     category=category,

@@ -101,7 +101,7 @@ export function VisualStoryboardPanel({
                       style={{
                         fontSize: 14,
                         fontWeight: 700,
-                        color: "#fde047",
+                        color: "var(--primary-soft)",
                         lineHeight: 1.55,
                       }}
                     >

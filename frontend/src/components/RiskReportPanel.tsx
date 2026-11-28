@@ -31,7 +31,7 @@ export function RiskReportPanel({ report }: RiskReportPanelProps) {
   return (
     <section className="card">
       <div className="card-title">
-        <div><h2>3. 나락감지 리포트</h2><p className="muted">선택한 원본 영상에서 확인된 위험 신호와 근거를 정리합니다.</p></div>
+        <div><h2>3. 리스크 진단 리포트</h2><p className="muted">선택한 원본 영상에서 확인된 위험 신호와 근거를 정리합니다.</p></div>
         <span className={`badge badge-${report.risk_level}`}>
           {LEVEL_LABEL[report.risk_level]}
         </span>
@@ -115,7 +115,7 @@ export function RiskReportPanel({ report }: RiskReportPanelProps) {
                 <p className="muted">수정 전: {m.before_example}</p>
               )}
               {m.after_example && (
-                <p style={{ fontSize: 12, color: "#6ee7b7" }}>수정 후: {m.after_example}</p>
+                <p style={{ fontSize: 12, color: "var(--primary-soft)", fontWeight: 600 }}>수정 후: {m.after_example}</p>
               )}
             </div>
           ))}

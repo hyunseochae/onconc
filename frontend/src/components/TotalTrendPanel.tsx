@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { TotalTrendResponse, TrendTopicItem } from "@/types/api";
 
 interface TotalTrendPanelProps {
@@ -24,6 +25,12 @@ export function TotalTrendPanel({
   onApplyTrend,
   onSearchYoutubeWithTrend,
 }: TotalTrendPanelProps) {
+  const [openEvidenceIds, setOpenEvidenceIds] = useState<Record<string, boolean>>({});
+
+  const toggleEvidence = (trendId: string) => {
+    setOpenEvidenceIds((prev) => ({ ...prev, [trendId]: !prev[trendId] }));
+  };
+
   return (
     <section className="card">
       <div className="card-title">
@@ -55,7 +62,7 @@ export function TotalTrendPanel({
                 flexDirection: "column",
                 gap: 8,
                 borderColor: isSelected ? "var(--primary)" : undefined,
-                boxShadow: isSelected ? "0 0 0 2px rgba(99, 102, 241, 0.25)" : undefined,
+                boxShadow: isSelected ? "0 0 0 2px var(--primary-glow)" : undefined,
               }}
             >
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
@@ -67,57 +74,73 @@ export function TotalTrendPanel({
 
               {item.search_query && (
                 <div className="muted" style={{ fontSize: 12 }}>
-                  <strong style={{ color: "#a5b4fc" }}>YouTube 검색어:</strong> {item.search_query}
+                  <strong style={{ color: "var(--primary-soft)" }}>YouTube 검색어:</strong> {item.search_query}
                 </div>
               )}
 
-              <p style={{ fontSize: 13, color: "#dbe4ff" }}>{item.summary}</p>
+              <p style={{ fontSize: 13, color: "var(--text-secondary)" }}>{item.summary}</p>
               <p className="muted">
-                <strong style={{ color: "#cbd5e1" }}>추천 기획 각도:</strong> {item.suggested_angle}
+                <strong style={{ color: "var(--text)" }}>추천 기획 각도:</strong> {item.suggested_angle}
               </p>
 
-              {item.evidences && item.evidences.length > 0 && (
-                <div
-                  style={{
-                    background: "#0d1322",
-                    border: "1px solid var(--border)",
-                    borderRadius: 8,
-                    padding: "8px 10px",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 5,
-                  }}
-                >
-                  <div style={{ fontSize: 11, fontWeight: 700, color: "#93c5fd" }}>
-                    실시간 수집 근거 ({item.evidences.length}건)
-                  </div>
-                  {item.evidences.map((ev, eIdx) => (
-                    <div key={eIdx} style={{ fontSize: 12, lineHeight: 1.4 }}>
-                      <span className="badge badge-neutral" style={{ marginRight: 6 }}>
-                        {EVIDENCE_LABEL[ev.source_type] || ev.source_type}
+              {((item.evidences && item.evidences.length > 0) || item.source_signals.length > 0) && (() => {
+                const isOpen = Boolean(openEvidenceIds[item.trend_id]);
+                const evidenceCount = item.evidences?.length || 0;
+                return (
+                  <div className="evidence-accordion">
+                    <button
+                      type="button"
+                      className="evidence-toggle"
+                      aria-expanded={isOpen}
+                      onClick={() => toggleEvidence(item.trend_id)}
+                    >
+                      <span className="evidence-toggle-title">
+                        실시간 수집 근거
+                        {evidenceCount > 0 ? ` (${evidenceCount}건)` : ""}
                       </span>
-                      {ev.url ? (
-                        <a href={ev.url} target="_blank" rel="noreferrer">
-                          {ev.title}
-                        </a>
-                      ) : (
-                        <span>{ev.title}</span>
-                      )}
-                      {ev.metric && <span className="muted"> · {ev.metric}</span>}
-                    </div>
-                  ))}
-                </div>
-              )}
+                      <span className="evidence-toggle-action">
+                        {isOpen ? "접기 ▴" : "펼치기 ▾"}
+                      </span>
+                    </button>
 
-              {item.source_signals.length > 0 && (
-                <div className="chip-row" style={{ marginBottom: 4 }}>
-                  {item.source_signals.map((sig) => (
-                    <span key={sig} className="badge badge-neutral">
-                      {sig}
-                    </span>
-                  ))}
-                </div>
-              )}
+                    {isOpen && (
+                      <div className="evidence-body">
+                        {item.evidences && item.evidences.length > 0 && (
+                          <div className="evidence-list">
+                            {item.evidences.map((ev, eIdx) => (
+                              <div key={eIdx} className="evidence-item">
+                                <span className="badge badge-neutral">
+                                  {EVIDENCE_LABEL[ev.source_type] || ev.source_type}
+                                </span>
+                                <div className="evidence-item-text">
+                                  {ev.url ? (
+                                    <a href={ev.url} target="_blank" rel="noreferrer">
+                                      {ev.title}
+                                    </a>
+                                  ) : (
+                                    <span>{ev.title}</span>
+                                  )}
+                                  {ev.metric && <span className="muted"> · {ev.metric}</span>}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {item.source_signals.length > 0 && (
+                          <div className="chip-row" style={{ marginTop: 6 }}>
+                            {item.source_signals.map((sig) => (
+                              <span key={sig} className="badge badge-neutral">
+                                {sig}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div style={{ display: "flex", gap: 8, marginTop: "auto" }}>
                 <button

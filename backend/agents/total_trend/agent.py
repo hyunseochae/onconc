@@ -251,6 +251,15 @@ def run_total_trend_agent(
                             clean_sq or item.keyword,
                             max_tokens=3,
                         )
+                    cat_lower = (category or "").lower()
+                    if any(tok in cat_lower for tok in ("남성", "남자")) and not any(
+                        tok in clean_sq for tok in ("남자", "남성", "남친", "옴므", "맨즈")
+                    ):
+                        clean_sq = f"남자 {clean_sq}".strip()
+                    elif any(tok in cat_lower for tok in ("여성", "여자")) and not any(
+                        tok in clean_sq for tok in ("여자", "여성", "여친")
+                    ):
+                        clean_sq = f"여자 {clean_sq}".strip()
 
                     resolved_items.append(
                         TrendTopicItem(

@@ -167,3 +167,23 @@ docker compose up --build
   3. 같은 `SectionBreakdown`을 공유하는 장면들의 순번(`subIndex/subTotal`)과 구간 대사·편집 패턴·포맷(`9:16`/`16:9`)을 조합해 장면 제목·원본 분석·촬영안·자막을 비트별로 차별화하고, 촬영 대본 PDF 다운로드(`ScriptDownloadButton`)에도 동일하게 연동합니다.
 - **해결:** `frontend/src/lib/storyboard.ts`를 신설하고 `frontend/src/components/{AnalysisSummaryCard,ScriptDownloadButton}.tsx`를 수정해 실제 분석 캐시 데이터 기준 전체 장면 키프레임 고유성, 마지막/직전 장면 텍스트 차별화 및 엔딩 나레이션·자막 정상 출력을 검증했습니다.
 
+### 11. 프론트엔드 UI/UX 전면 개편 (에메랄드 화이트 테마 · 4단계 페이지 위자드 · 가독성 개선)
+- **원인:**
+  1. 모든 단계(기획 입력 → 트렌드 추천 → 영상 선택 → 분석 리포트)가 한 페이지에 세로로 누적되어 스크롤이 길어지고 집중도가 떨어졌습니다.
+  2. 4열 입력 그리드에서 긴 라벨 줄바꿈으로 입력창 행 정렬이 틀어졌고, 트렌드 수집 근거가 기본 펼침 상태라 카드가 복잡했으며, 상세/최종 리포트 글꼴이 `9~10px`로 지나치게 작았습니다.
+  3. UI 곳곳에 내부 번호(`1~7단계.`) 및 비격식 표현(`나락감지`, `N배 떡상`)이 혼재되어 있었고, `새 기획 시작` 시 이전 입력값이 초기화되지 않았습니다.
+- **해결 방안:**
+  1. 전체 디자인을 **프레시 에메랄드 화이트** 라이트 테마로 전환하고, 상단 4단계 스텝 바 + 이전/다음 네비게이션 기반 **페이지 전환형 위자드**(`기획 설정 → 트렌드 추천 → 레퍼런스 영상 → 분석 · 리포트`)와 `새 기획 시작` 전체 리셋을 구현합니다.
+  2. 입력부를 `Short-form / Long-form` 분리 토글 + 2×2 기준선 고정 그리드로 재구성하고, 수집 근거를 기본 접힘 아코디언 토글로 변경하며, 리포트 본문·라벨 글꼴을 `12~15px`로 확대합니다.
+  3. UI·SSE 문구를 `Script Agent`, `리스크 진단`, `구독자 대비 N배 성과` 등 전문 크리에이터 툴 톤으로 통일합니다.
+- **해결:** `frontend/src/app/{page.tsx,layout.tsx,globals.css}`, `frontend/src/components/{InputForm,TotalTrendPanel,VideoRecommendList,AnalysisProgress,DetailedReportPanel,RiskReportPanel,ScriptDownloadButton,VisualStoryboardPanel}.tsx`, `backend/app/routes/analyze.py`, `backend/agents/analysis/agent.py`를 수정해 전체 흐름과 가독성을 개선했습니다.
+
+### 12. 세부 카테고리 분리(`요리`/`먹방`, `뷰티`/`패션`, `여행`) 및 남성/여성 패션 썸네일 시각 검증
+- **원인:**
+  1. `요리/먹방`, `뷰티/패션`, `브이로그/여행`이 같은 프로필에 묶여 있었고, YouTube 트렌드 수집이 첫 번째 쿼리(`yt_queries[0]`)만 실행해 `먹방` 검색 시 요리 레시피만 나오거나 타 하위 장르가 섞였습니다.
+  2. `남성 패션` 선택 시에도 트렌드 `search_query`(예: `"겨울 아우터 추천"`)에 성별이 빠져 여성 패션 영상이 다수 추천되었고, 제목에 성별 표기가 없는 영상은 텍스트만으로 출연자 성별을 판별하기 어려웠습니다.
+- **해결 방안:**
+  1. `요리`/`먹방`, `뷰티`/`패션`, `여행` 프로필을 완전 분리하고, 다중 도메인 쿼리를 병렬 실행 후 1:1 교차 병합하도록 개선합니다.
+  2. `패션`/`뷰티` 선택 시에만 나타나는 **조건부 타겟 성별 필터(`전체 · 남성 · 여성`)**를 추가하고, 백엔드에 `남성/여성 패션·뷰티` 전용 프로필 + 검색어 성별 강제 유지(`"남자 ..."` / `"여자 ..."`) + 반대 성별 키워드 제외 + **썸네일 멀티모달 시각 성별 검증(`detail="low"`)**을 적용합니다.
+- **해결:** `frontend/src/components/InputForm.tsx`, `frontend/src/app/page.tsx`, `backend/tools/total_trend_tools.py`, `backend/agents/{total_trend,trend}/{agent,prompts}.py`, `backend/tests/test_total_trend_agent.py`를 수정하고, `남성 패션 · 겨울 아우터 추천` 라이브 테스트에서 4/4 남성 아우터 영상만 선별됨을 검증했습니다 (`pytest` **28/28 통과**).
+

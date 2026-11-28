@@ -46,7 +46,7 @@ async def analyze_selected_video(request: AnalyzeRequest) -> StreamingResponse:
                         "job_id": job.job_id,
                         "step": "analysis",
                         "progress": 12,
-                        "message": "5단계: 분석 파이프라인을 시작합니다...",
+                        "message": "Analysis Agent: 영상 분석 파이프라인을 시작합니다...",
                     },
                 )
 
@@ -98,7 +98,7 @@ async def analyze_selected_video(request: AnalyzeRequest) -> StreamingResponse:
                         "job_id": job.job_id,
                         "step": "source_output",
                         "progress": 72,
-                        "message": "6단계: 원본 영상 대사와 장면 구성을 정리하고 있습니다...",
+                        "message": "Script Agent: 원본 대사와 장면 구성을 정리하고 있습니다...",
                     },
                 )
                 state: dict[str, Any] = {
@@ -117,7 +117,7 @@ async def analyze_selected_video(request: AnalyzeRequest) -> StreamingResponse:
                         "job_id": job.job_id,
                         "step": "risk",
                         "progress": 82,
-                        "message": "7단계: 원본 영상의 논란·나락 리스크를 검수 중입니다...",
+                        "message": "Risk Agent: 원본 영상의 리스크 요소를 진단 중입니다...",
                     },
                 )
                 risk_out = await risk_node(state)  # type: ignore[arg-type]

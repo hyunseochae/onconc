@@ -36,21 +36,75 @@ _CATEGORY_PROFILES: list[tuple[tuple[str, ...], dict[str, Any]]] = [
         },
     ),
     (
-        ("요리", "먹방", "레시피", "음식", "맛집"),
+        ("먹방", "맛집", "디저트", "편의점", "신메뉴", "배달", "asmr"),
         {
-            "yt_queries": ["요리 레시피 인기", "먹방 신상 맛집"],
-            "news_query": "요리 레시피 외식 신메뉴 먹방 트렌드",
+            "yt_queries": ["먹방 신상 디저트", "편의점 신상 맛집 먹방"],
+            "news_query": "먹방 편의점 신상 디저트 프랜차이즈 신메뉴 맛집 트렌드",
             "yt_category_id": None,
-            "match_tokens": ["요리", "레시피", "먹방", "맛집", "음식", "라면", "디저트", "카페", "빵", "치킨", "파스타", "김치", "국밥", "신메뉴"],
+            "match_tokens": ["먹방", "맛집", "신상", "편의점", "신메뉴", "디저트", "카페", "빵", "치킨", "버거", "라면", "마라", "asmr", "배달", "프랜차이즈", "간식"],
         },
     ),
     (
-        ("뷰티", "패션", "화장품", "메이크업", "코디"),
+        ("요리", "레시피", "집밥", "자취요리", "음식"),
         {
-            "yt_queries": ["뷰티 메이크업 추천템", "패션 코디 신상"],
-            "news_query": "뷰티 화장품 메이크업 패션 트렌드",
+            "yt_queries": ["요리 레시피 인기", "초간단 집밥 자취요리"],
+            "news_query": "요리 레시피 집밥 반찬 자취요리 트렌드",
+            "yt_category_id": None,
+            "match_tokens": ["요리", "레시피", "집밥", "자취요리", "반찬", "음식", "라면", "파스타", "김치", "국밥", "에어프라이어", "식재료"],
+        },
+    ),
+    (
+        ("남성 패션", "남자 패션", "남성 코디", "남자 코디", "남성 룩북"),
+        {
+            "yt_queries": ["남자 패션 코디 룩북", "남성 브랜드 아우터 하울"],
+            "news_query": "남성 패션 남자 코디 브랜드 아우터 스니커즈 트렌드",
             "yt_category_id": "26",  # Howto & Style
-            "match_tokens": ["뷰티", "화장품", "메이크업", "스킨케어", "올리브영", "패션", "코디", "룩북", "향수", "선크림", "립", "쿠션"],
+            "match_tokens": ["남성", "남자", "패션", "코디", "룩북", "하울", "아우터", "스니커즈", "무신사", "데님", "자켓", "셔츠"],
+        },
+    ),
+    (
+        ("여성 패션", "여자 패션", "여성 코디", "여자 코디", "여성 룩북"),
+        {
+            "yt_queries": ["여자 패션 코디 룩북", "여성 데일리룩 하울 추천"],
+            "news_query": "여성 패션 여자 코디 데일리룩 아우터 가방 트렌드",
+            "yt_category_id": "26",  # Howto & Style
+            "match_tokens": ["여성", "여자", "패션", "코디", "룩북", "데일리룩", "하울", "원피스", "가방", "아우터", "브랜드"],
+        },
+    ),
+    (
+        ("남성 뷰티", "남자 뷰티", "남자 화장품", "남자 메이크업", "남자 스킨케어", "남성 그루밍"),
+        {
+            "yt_queries": ["남자 스킨케어 올리브영 추천템", "남성 그루밍 메이크업 관리"],
+            "news_query": "남성 뷰티 남자 화장품 스킨케어 올리브영 그루밍 트렌드",
+            "yt_category_id": "26",  # Howto & Style
+            "match_tokens": ["남성", "남자", "뷰티", "그루밍", "스킨케어", "올리브영", "화장품", "선크림", "향수", "피부관리"],
+        },
+    ),
+    (
+        ("여성 뷰티", "여자 뷰티", "여자 메이크업", "여성 화장품"),
+        {
+            "yt_queries": ["여자 메이크업 올리브영 추천템", "여성 스킨케어 화장품 신상"],
+            "news_query": "여성 뷰티 메이크업 올리브영 화장품 스킨케어 트렌드",
+            "yt_category_id": "26",  # Howto & Style
+            "match_tokens": ["여성", "여자", "뷰티", "메이크업", "화장품", "올리브영", "스킨케어", "립", "블러셔", "쿠션", "향수"],
+        },
+    ),
+    (
+        ("뷰티", "화장품", "메이크업", "스킨케어", "올리브영", "향수"),
+        {
+            "yt_queries": ["뷰티 메이크업 추천템", "올리브영 스킨케어 화장품 신상"],
+            "news_query": "뷰티 화장품 메이크업 스킨케어 올리브영 트렌드",
+            "yt_category_id": "26",  # Howto & Style
+            "match_tokens": ["뷰티", "화장품", "메이크업", "스킨케어", "올리브영", "향수", "선크림", "립", "쿠션", "블러셔", "파운데이션"],
+        },
+    ),
+    (
+        ("패션", "코디", "룩북", "스타일링", "의류", "신발", "스트릿"),
+        {
+            "yt_queries": ["패션 코디 룩북", "신상 브랜드 패션 하울"],
+            "news_query": "패션 코디 브랜드 신상 아우터 스니커즈 패션 트렌드",
+            "yt_category_id": "26",  # Howto & Style
+            "match_tokens": ["패션", "코디", "룩북", "하울", "아우터", "신발", "스니커즈", "가방", "브랜드", "무신사", "데님", "스타일링"],
         },
     ),
     (
@@ -72,12 +126,21 @@ _CATEGORY_PROFILES: list[tuple[tuple[str, ...], dict[str, Any]]] = [
         },
     ),
     (
-        ("브이로그", "일상", "루틴", "여행"),
+        ("여행", "해외여행", "국내여행", "캠핑", "호캉스", "트래블"),
+        {
+            "yt_queries": ["해외여행 추천 브이로그", "국내여행 핫플 숙소"],
+            "news_query": "해외여행 국내여행 항공권 숙소 여행 트렌드",
+            "yt_category_id": "19",  # Travel & Events
+            "match_tokens": ["여행", "해외여행", "국내여행", "일본", "도쿄", "오사카", "제주", "유럽", "동남아", "항공권", "호텔", "호캉스", "숙소", "캠핑", "관광", "트래블", "공항", "면세점"],
+        },
+    ),
+    (
+        ("브이로그", "일상", "루틴"),
         {
             "yt_queries": ["일상 브이로그 루틴", "직장인 자취 브이로그"],
-            "news_query": "라이프스타일 일상 루틴 여행 브이로그 트렌드",
+            "news_query": "라이프스타일 일상 루틴 브이로그 트렌드",
             "yt_category_id": "22",  # People & Blogs
-            "match_tokens": ["브이로그", "vlog", "일상", "루틴", "자취", "여행", "직장인", "카페", "인테리어", "살림"],
+            "match_tokens": ["브이로그", "vlog", "일상", "루틴", "자취", "직장인", "카페", "인테리어", "살림"],
         },
     ),
     (
@@ -94,6 +157,43 @@ _CATEGORY_PROFILES: list[tuple[tuple[str, ...], dict[str, Any]]] = [
 
 def _resolve_category_profile(category: str, user_topic: Optional[str]) -> dict[str, Any]:
     cat_lower = (category or "").lower()
+    topic_lower = (user_topic or "").lower()
+
+    # 세부 주제(user_topic)가 먹방/요리/뷰티/패션 등 하위 분야를 명확히 지정하면 해당 프로필을 우선 적용
+    if topic_lower:
+        if "먹방" in topic_lower and "요리" not in topic_lower:
+            for triggers, profile in _CATEGORY_PROFILES:
+                if "먹방" in triggers:
+                    return profile
+        if ("요리" in topic_lower or "레시피" in topic_lower) and "먹방" not in topic_lower:
+            for triggers, profile in _CATEGORY_PROFILES:
+                if "요리" in triggers:
+                    return profile
+        if ("패션" in topic_lower or "코디" in topic_lower or "룩북" in topic_lower) and "뷰티" not in topic_lower:
+            for triggers, profile in _CATEGORY_PROFILES:
+                if "패션" in triggers:
+                    return profile
+        if ("뷰티" in topic_lower or "메이크업" in topic_lower or "화장품" in topic_lower) and "패션" not in topic_lower:
+            for triggers, profile in _CATEGORY_PROFILES:
+                if "뷰티" in triggers:
+                    return profile
+
+    # "요리/먹방", "뷰티/패션"처럼 둘 다 포함된 복합 카테고리는 두 분야를 반반씩 균형 수집
+    if "요리" in cat_lower and "먹방" in cat_lower:
+        return {
+            "yt_queries": ["먹방 신상 맛집", "요리 레시피 인기"],
+            "news_query": "먹방 편의점 신상 신메뉴 요리 레시피 트렌드",
+            "yt_category_id": None,
+            "match_tokens": ["먹방", "맛집", "신상", "편의점", "신메뉴", "디저트", "요리", "레시피", "집밥", "라면", "치킨", "카페"],
+        }
+    if "뷰티" in cat_lower and "패션" in cat_lower:
+        return {
+            "yt_queries": ["뷰티 메이크업 추천템", "패션 코디 룩북"],
+            "news_query": "뷰티 화장품 메이크업 패션 코디 트렌드",
+            "yt_category_id": "26",
+            "match_tokens": ["뷰티", "화장품", "메이크업", "올리브영", "패션", "코디", "룩북", "하울", "스니커즈"],
+        }
+
     for triggers, profile in _CATEGORY_PROFILES:
         if any(t in cat_lower for t in triggers):
             return profile
@@ -207,19 +307,51 @@ def _fetch_youtube_signal_titles(
         ).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         if user_topic and user_topic.strip():
-            query = build_clean_youtube_query(category, user_topic, max_tokens=3)
+            # user_topic이 명확한 하위 장르(예: category="요리/먹방", user_topic="먹방")이면 topic 단독 우선 검색
+            queries = [build_clean_youtube_query("", user_topic, max_tokens=3) or user_topic.strip()]
         else:
-            query = profile["yt_queries"][0]
+            queries = [q for q in (profile.get("yt_queries") or []) if q][:2]
+            if not queries:
+                queries = [build_clean_youtube_query(category, None, max_tokens=3) or category.strip()]
 
-        videos = search_trending_videos(
-            category=category,
-            user_topic=user_topic,
-            max_results=max(limit, 12),
-            raw_query=query,
-            published_after=published_after,
-            order="relevance",
-        )
-        videos.sort(key=lambda v: int(v.get("view_count") or 0), reverse=True)
+        per_query_limit = max(8, limit // len(queries) + 3)
+
+        def _run_one(q: str) -> list[dict[str, Any]]:
+            try:
+                vids = search_trending_videos(
+                    category=category,
+                    user_topic=user_topic,
+                    max_results=per_query_limit,
+                    raw_query=q,
+                    published_after=published_after,
+                    order="relevance",
+                )
+                vids.sort(key=lambda v: int(v.get("view_count") or 0), reverse=True)
+                return vids
+            except YouTubeAPIError:
+                return []
+
+        if len(queries) == 1:
+            buckets = [_run_one(queries[0])]
+        else:
+            with ThreadPoolExecutor(max_workers=len(queries)) as sub_pool:
+                buckets = list(sub_pool.map(_run_one, queries))
+
+        # 여러 도메인 쿼리 결과를 균형 있게 교차 병합(예: 먹방 + 신상 맛집, 또는 요리 + 먹방)
+        videos: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        max_len = max((len(b) for b in buckets), default=0)
+        for idx in range(max_len):
+            for b in buckets:
+                if idx >= len(b):
+                    continue
+                v = b[idx]
+                vid = v.get("video_id") or v.get("url")
+                if vid and vid in seen_ids:
+                    continue
+                if vid:
+                    seen_ids.add(vid)
+                videos.append(v)
         items: list[dict[str, Any]] = []
         for v in videos[:limit]:
             views_str = _format_views_kr(v.get("view_count"))

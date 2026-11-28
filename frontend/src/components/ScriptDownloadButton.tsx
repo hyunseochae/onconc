@@ -97,10 +97,10 @@ export function ScriptDownloadButton({ report, riskReport, selectedVideo, catego
 
   return (
     <div className="script-download" style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4, flexBasis: "100%" }}>
-      <button type="button" className="btn btn-primary" disabled={loading || !scenes.length} onClick={handleClick} style={{ background: "#10b981" }}>
+      <button type="button" className="btn btn-primary" disabled={loading || !scenes.length} onClick={handleClick} style={{ background: "#111827" }}>
         {loading ? "대본 생성 중..." : "대본 다운로드"}
       </button>
-      <small style={{ color: "var(--text-muted)", fontSize: 10 }}>{loading ? "AI가 장면별 행동강령·멘트·자막을 쓰고 있어요 (최대 1분)" : riskReport ? `${lengthSec >= 60 ? `${Math.round(lengthSec / 60)}분` : `${lengthSec}초`} · 나락감지 결과 반영` : `${lengthSec >= 60 ? `${Math.round(lengthSec / 60)}분` : `${lengthSec}초`} · 나락감지 완료 전`}</small>
+      <small style={{ color: "var(--text-muted)", fontSize: 12 }}>{loading ? "AI가 장면별 행동강령·멘트·자막을 쓰고 있어요 (최대 1분)" : riskReport ? `${lengthSec >= 60 ? `${Math.round(lengthSec / 60)}분` : `${lengthSec}초`} · 리스크 진단 결과 반영` : `${lengthSec >= 60 ? `${Math.round(lengthSec / 60)}분` : `${lengthSec}초`} · 리스크 진단 완료 전`}</small>
       {error && <p className="title-error" role="alert">{error}</p>}
     </div>
   );
