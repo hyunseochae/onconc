@@ -1,4 +1,4 @@
-# 떡상각 (Onconc)
+# VibeCast (Onconc)
 
 멀티 에이전트 기반 크리에이터 벤치마킹 & 리스크 사전 감지 웹 서비스입니다.
 자세한 아키텍처 및 제약 조건은 [onconc_project_structure.md](./onconc_project_structure.md)를 참고하세요.

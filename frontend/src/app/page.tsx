@@ -229,7 +229,7 @@ export default function HomePage() {
     <main className="container">
       <header className="header">
         <span className="header-badge">ONCONC · Multi-Agent Creator Studio</span>
-        <h1>떡상각</h1>
+        <h1>VibeCast</h1>
         <p>트렌드 탐색부터 영상 분석, 대본과 리스크 진단까지—크리에이터를 위한 AI 기획 스튜디오.</p>
       </header>
 

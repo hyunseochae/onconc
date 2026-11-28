@@ -220,12 +220,12 @@ def render_shooting_script_pdf(script: ShootingScript) -> bytes:
         topMargin=15 * mm,
         bottomMargin=16 * mm,
         title=script.title,
-        author="떡상각 · Shooting Script Agent",
+        author="VibeCast · Shooting Script Agent",
     )
     width = A4[0] - 2 * margin
 
     story: list = [
-        _p("떡상각 · 촬영 대본", styles["label"]),
+        _p("VibeCast · 촬영 대본", styles["label"]),
         Spacer(1, 2 * mm),
         _p(script.title, styles["title"]),
         Spacer(1, 2 * mm),

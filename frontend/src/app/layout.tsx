@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "떡상각 — Onconc",
+  title: "VibeCast — Onconc",
   description:
     "멀티 에이전트 기반 유튜브 트렌드 추천, 멀티모달 영상 분석, 벤치마킹 대본 생성 및 리스크 사전 진단 서비스",
 };
