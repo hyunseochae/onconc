@@ -83,11 +83,13 @@ npm install
 npm run dev
 ```
 
-### 5. Docker Compose 실행
+### 5. Docker Compose 프로덕션 배포 (단일 8000번 포트)
 
 ```bash
-docker compose up --build
+docker compose up -d --build
 ```
+
+- 외부 **8000번 포트**(`frontend: 8000->3000`) 하나로 UI · `/api/*` · `/media/*` · SSE · PDF 다운로드가 모두 동작하며, `backend`는 Docker 내부 네트워크(`backend:8000`)로 격리되어 호스트 3000번 포트와 충돌하지 않습니다.
 
 ---
 
@@ -186,4 +188,22 @@ docker compose up --build
   1. `요리`/`먹방`, `뷰티`/`패션`, `여행` 프로필을 완전 분리하고, 다중 도메인 쿼리를 병렬 실행 후 1:1 교차 병합하도록 개선합니다.
   2. `패션`/`뷰티` 선택 시에만 나타나는 **조건부 타겟 성별 필터(`전체 · 남성 · 여성`)**를 추가하고, 백엔드에 `남성/여성 패션·뷰티` 전용 프로필 + 검색어 성별 강제 유지(`"남자 ..."` / `"여자 ..."`) + 반대 성별 키워드 제외 + **썸네일 멀티모달 시각 성별 검증(`detail="low"`)**을 적용합니다.
 - **해결:** `frontend/src/components/InputForm.tsx`, `frontend/src/app/page.tsx`, `backend/tools/total_trend_tools.py`, `backend/agents/{total_trend,trend}/{agent,prompts}.py`, `backend/tests/test_total_trend_agent.py`를 수정하고, `남성 패션 · 겨울 아우터 추천` 라이브 테스트에서 4/4 남성 아우터 영상만 선별됨을 검증했습니다 (`pytest` **28/28 통과**).
+
+### 13. 서비스 리브랜딩(`VibeCast`), 초기 미선택 UX 정리 및 우분투 서버 Docker Compose(8000번 포트) 배포
+- **원인:**
+  1. 초기 진입 시 `Short-form`과 `IT 리뷰`가 미리 눌려 있어 사용자가 원하는 포맷·카테고리를 직접 고르는 흐름이 어색했고, `새 기획 시작` 시에도 동일한 빈 초기화가 필요했습니다.
+  2. 기존 `docker-compose.yml`은 `frontend`를 `3000:3000`(개발 서버 `npm run dev`), `backend`를 `8000:8000`으로 각각 노출해 3000번 포트가 이미 사용 중인 우분투 서버와 충돌했고, Next.js `rewrites()`의 빌드 타임 `BACKEND_INTERNAL_URL` 주입이 누락되어 있었습니다.
+- **해결 방안:**
+  1. 서비스명을 UI·메타데이터·촬영 대본 PDF 헤더까지 **`VibeCast`**로 일괄 리브랜딩하고, 초기 진입 및 `새 기획 시작` 모두 포맷(`null`)·카테고리(`""`) 미선택 상태로 통일합니다.
+  2. `frontend/Dockerfile`을 프로덕션 빌드(`npm ci` + `BACKEND_INTERNAL_URL=http://backend:8000` + `npm run build` → `npm run start`)로 전환하고, `docker-compose.yml`에서 `backend`는 내부 `expose: 8000` + 헬스체크 전용으로 두고 `frontend`만 외부 **`8000:3000`**에 매핑합니다.
+- **해결:** `docker-compose.yml`, `frontend/Dockerfile`, `.dockerignore`, `frontend/src/{app/page.tsx,app/layout.tsx,components/InputForm.tsx}`, `backend/services/pdf_renderer.py`를 수정해 우분투 서버(`onconc:~/onconc`)에 배포하고, `http://127.0.0.1:8000/` (`200 OK`) 및 `/api/health` (`{"status":"ok"}`) 정상 동작을 검증했습니다.
+
+### 14. 전 에이전트 LLM · VLM 모델 `gpt-6-luna` 업그레이드 및 파라미터 호환성 보강
+- **원인:**
+  1. 기존 `config.py` 기본 모델이 `gpt-4o-mini`여서 분석 인사이트·리스크 진단·촬영 대본 문장력 및 VLM 시각 디테일에 한계가 있었습니다.
+  2. 프로젝트에서 활성화된 상위 모델 **`gpt-6-luna`**는 기존 `gpt-4` 계열과 달리 `temperature` 커스텀 값을 거부(기본값 `1`만 허용)하고, OpenAI Chat Completions API에서 `max_tokens` 대신 `max_completion_tokens`를 요구해 그대로 모델명만 바꾸면 `400 Bad Request`가 발생했습니다.
+- **해결 방안:**
+  1. `backend/graph/config.py`에 `build_chat_openai_kwargs()`, `is_reasoning_family_model()`, `uses_max_completion_tokens()` 호환 헬퍼를 추가해 모델 계열(`gpt-4` / `gpt-5` / `gpt-6`)에 맞춰 `temperature`와 `max_completion_tokens`를 자동 분기합니다.
+  2. `ONCONC_LLM_MODEL`, `ONCONC_PRO_LLM_MODEL`, `ONCONC_VLM_MODEL`, `ONCONC_SHOOTING_SCRIPT_MODEL`을 모두 **`gpt-6-luna`**로 통일하고, `vlm_service.py`와 모든 에이전트(`total_trend`, `trend`, `analysis`, `risk`, `script`, `titles`)에 호환 헬퍼를 적용합니다.
+- **해결:** `backend/graph/config.py`, `backend/services/vlm_service.py`, `backend/agents/{total_trend,trend,analysis,risk,script}/{agent,titles}.py`, `.env.example`을 수정해 `gpt-6-luna` 텍스트(1.35s)·VLM(1.33s) 실측 및 `pytest` **28/28 통과**, 우분투 서버 `onconc-backend-1` 재빌드·헬스체크(`gpt-6-luna` 로드 확인)까지 완료했습니다.
 
