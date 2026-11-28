@@ -1,0 +1,15 @@
+.git
+.venv
+__pycache__
+.pytest_cache
+.DS_Store
+.env
+frontend/node_modules
+frontend/.next
+frontend/.env.local
+backend/media/*
+!backend/media/.gitkeep
+cogustj
+cogustj.pub
+hyunseochae
+hyunseochae.pub
