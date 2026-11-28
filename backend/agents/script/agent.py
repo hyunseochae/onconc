@@ -264,6 +264,7 @@ def run_script_agent(
     try:
         from langchain_core.messages import HumanMessage, SystemMessage
         from langchain_openai import ChatOpenAI
+        from backend.graph.config import build_chat_openai_kwargs
 
         min_scenes = int(plan["min_scenes"])
         max_scenes = int(plan["max_scenes"])
@@ -271,10 +272,12 @@ def run_script_agent(
         dynamic_max_tokens = min(4500, max(1800, max_scenes * 280))
 
         llm = ChatOpenAI(
-            model=config.llm_model,
-            api_key=config.openai_api_key,
-            temperature=0.6,
-            max_tokens=dynamic_max_tokens,
+            **build_chat_openai_kwargs(
+                config.llm_model,
+                api_key=config.openai_api_key,
+                temperature=0.6,
+                max_tokens=dynamic_max_tokens,
+            )
         ).with_structured_output(GeneratedScript)
 
         compact_report = analysis_report.model_dump(exclude={"keyframes"})

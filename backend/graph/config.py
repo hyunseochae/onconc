@@ -20,7 +20,7 @@ class GraphConfig:
     openai_api_key: Optional[str] = None
     youtube_api_key: Optional[str] = None
 
-    llm_model: str = "gpt-5.4-mini"
+    llm_model: str = "gpt-6-luna"
     pro_llm_model: str = "gpt-6-luna"
     vlm_model: str = "gpt-6-luna"
     stt_model: str = "whisper-1"
@@ -82,7 +82,7 @@ def build_chat_openai_kwargs(
 
 def load_config() -> GraphConfig:
     """환경 변수에서 GraphConfig 인스턴스를 로드합니다."""
-    fast_llm = os.getenv("ONCONC_LLM_MODEL", "gpt-5.4-mini")
+    fast_llm = os.getenv("ONCONC_LLM_MODEL", "gpt-6-luna")
     return GraphConfig(
         openai_api_key=os.getenv("OPENAI_API_KEY"),
         youtube_api_key=os.getenv("YOUTUBE_API_KEY"),
