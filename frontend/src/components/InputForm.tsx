@@ -32,7 +32,7 @@ function applyGenderToCategory(category: string, gender: TargetGender): string {
 interface InputFormProps {
   loadingTrends: boolean;
   loadingRecommend: boolean;
-  videoFormat: VideoFormat;
+  videoFormat: VideoFormat | null;
   onFormatChange: (format: VideoFormat) => void;
   category: string;
   onCategoryChange: (value: string) => void;
@@ -83,7 +83,7 @@ export function InputForm({
       Boolean(selectedSearchQuery) && Boolean(trimmedTopic) && trimmedTopic === externalTopic;
     onSubmit({
       category: effectiveCategory,
-      video_format: videoFormat,
+      video_format: videoFormat || "all",
       benchmark_creator: benchmarkCreator.trim() || null,
       user_topic: trimmedTopic,
       selected_trend: selectedTrend || null,
@@ -97,7 +97,7 @@ export function InputForm({
     const effectiveCategory = applyGenderToCategory(category, targetGender);
     onDiscoverTrends({
       category: effectiveCategory,
-      video_format: videoFormat,
+      video_format: videoFormat || "all",
       benchmark_creator: benchmarkCreator.trim() || null,
       user_topic: userTopic.trim() || null,
       max_trends: 4,

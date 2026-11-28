@@ -36,9 +36,9 @@ const WIZARD_STEPS: Array<{ id: WizardStep; num: number; label: string }> = [
 export default function HomePage() {
   const [currentStep, setCurrentStep] = useState<WizardStep>("input");
 
-  // 입력부 상태(페이지 이동 후 돌아와도 입력값 유지)
-  const [videoFormat, setVideoFormat] = useState<VideoFormat>("shorts");
-  const [categoryInput, setCategoryInput] = useState("IT 리뷰");
+  // 입력부 상태(초기 진입 및 새 기획 시작 모두 미선택 상태)
+  const [videoFormat, setVideoFormat] = useState<VideoFormat | null>(null);
+  const [categoryInput, setCategoryInput] = useState("");
   const [targetGender, setTargetGender] = useState<TargetGender>("all");
   const [benchmarkCreatorInput, setBenchmarkCreatorInput] = useState("");
   const [userTopicInput, setUserTopicInput] = useState("");
@@ -73,7 +73,7 @@ export default function HomePage() {
 
   const handleStartNewPlan = () => {
     abortRef.current?.abort();
-    setVideoFormat("shorts");
+    setVideoFormat(null);
     setCategoryInput("");
     setTargetGender("all");
     setBenchmarkCreatorInput("");
@@ -148,7 +148,7 @@ export default function HomePage() {
     const category = totalTrends?.category || lastTrendRequest?.category || categoryInput || "IT 리뷰";
     await handleRecommend({
       category,
-      video_format: videoFormat,
+      video_format: videoFormat || "all",
       benchmark_creator: lastTrendRequest?.benchmark_creator || benchmarkCreatorInput.trim() || null,
       user_topic: item.keyword,
       selected_trend: item.keyword,
@@ -222,7 +222,8 @@ export default function HomePage() {
     return false;
   };
 
-  const formatLabel = videoFormat === "shorts" ? "Short-form" : "Long-form";
+  const formatLabel =
+    videoFormat === "shorts" ? "Short-form" : videoFormat === "longform" ? "Long-form" : "전체 포맷";
 
   return (
     <main className="container">
@@ -442,7 +443,7 @@ export default function HomePage() {
                   selectedVideo={selectedVideo}
                   category={category}
                   userTopic={userTopic}
-                  videoFormat={lastRequest?.video_format || videoFormat}
+                  videoFormat={lastRequest?.video_format || videoFormat || "all"}
                   riskReport={riskReport}
                 />
               )}
