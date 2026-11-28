@@ -7,10 +7,17 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 
+VideoFormat = Literal["shorts", "longform", "all"]
+
+
 class TotalTrendRequest(BaseModel):
     """사용자 입력부 Total Trend Agent 요청 스키마."""
 
     category: str = Field(..., min_length=1, description="콘텐츠 카테고리 (필수)")
+    video_format: VideoFormat = Field(
+        default="all",
+        description="목표 콘텐츠 포맷 (shorts: 1분 이내 / longform: 3분 이상 / all: 전체)",
+    )
     benchmark_creator: Optional[str] = Field(
         default=None,
         description="벤치마킹 크리에이터 채널명 (선택)",
@@ -27,17 +34,34 @@ class TotalTrendRequest(BaseModel):
     )
 
 
+class TrendEvidence(BaseModel):
+    """Total Trend Agent가 실제로 수집한 트렌드 근거 원문(기사·최근 유튜브 영상·급상승 검색어)."""
+
+    source_type: Literal["youtube_recent", "youtube_popular", "google_news", "google_trends"]
+    title: str
+    url: Optional[str] = None
+    metric: Optional[str] = None
+
+
 class TrendTopicItem(BaseModel):
     """Total Trend Agent가 제안하는 개별 트렌드 주제."""
 
     trend_id: str = Field(..., description="트렌드 식별자 (예: TREND-01)")
-    keyword: str = Field(..., min_length=1, description="핵심 트렌드 키워드/주제")
+    keyword: str = Field(..., min_length=1, description="화면에 보여줄 핵심 트렌드 주제")
+    search_query: str = Field(
+        default="",
+        description="YouTube 검색에 최적화된 2~4단어 짧은 핵심 검색어 (예: 가성비 키보드 비교)",
+    )
     category_fit: str = Field(default="", description="입력 카테고리와의 연관성")
     summary: str = Field(..., min_length=1, description="현재 주목받는 이유 요약")
     suggested_angle: str = Field(..., min_length=1, description="내 콘텐츠 주제로 바로 쓸 기획 각도")
     source_signals: list[str] = Field(
         default_factory=list,
-        description="트렌드 근거 신호 (예: YouTube 급상승, 뉴스/검색, 숏폼 포맷)",
+        description="트렌드 근거 신호 태그 (예: YouTube 최근 30일, Google News, Google Trends)",
+    )
+    evidences: list[TrendEvidence] = Field(
+        default_factory=list,
+        description="실제 수집된 근거 출처 목록 (URL/제목/지표 — LLM 생성 금지, 실수집 데이터만 매핑)",
     )
     heat_score: int = Field(default=80, ge=1, le=100, description="트렌드 화제성 지수 (1~100)")
 
@@ -50,12 +74,17 @@ class TotalTrendResponse(BaseModel):
     overall_trend_brief: str = Field(..., description="현재 카테고리 전반의 트렌드 핵심 요약")
     trends: list[TrendTopicItem] = Field(default_factory=list)
     is_mock: bool = False
+    message: Optional[str] = Field(default=None, description="입력 오류 또는 안내 메시지")
 
 
 class RecommendRequest(BaseModel):
     """1~2단계 YouTube Trend Agent 사용자 입력 스키마."""
 
     category: str = Field(..., min_length=1, description="콘텐츠 카테고리 (필수)")
+    video_format: VideoFormat = Field(
+        default="all",
+        description="목표 콘텐츠 포맷 (shorts: 1분 이내 / longform: 3분 이상 / all: 전체)",
+    )
     benchmark_creator: Optional[str] = Field(
         default=None,
         description="벤치마킹할 크리에이터 채널명 (선택)",
@@ -67,6 +96,10 @@ class RecommendRequest(BaseModel):
     selected_trend: Optional[str] = Field(
         default=None,
         description="Total Trend Agent에서 사용자가 선택한 트렌드 키워드 (선택)",
+    )
+    search_query: Optional[str] = Field(
+        default=None,
+        description="YouTube 검색에 바로 쓸 짧은 핵심 검색어 (선택)",
     )
     max_results: int = Field(
         default=5,
@@ -88,6 +121,10 @@ class VideoCandidate(BaseModel):
     view_count: Optional[int] = Field(default=None, ge=0, description="조회수")
     like_count: Optional[int] = Field(default=None, ge=0, description="좋아요 수(공개된 경우)")
     comment_count: Optional[int] = Field(default=None, ge=0, description="댓글 수(공개된 경우)")
+    channel_subscriber_count: Optional[int] = Field(default=None, ge=0, description="채널 구독자 수")
+    outlier_ratio: Optional[float] = Field(default=None, ge=0.0, description="구독자 대비 조회수 배수 (떡상 지수)")
+    like_rate: Optional[float] = Field(default=None, ge=0.0, description="좋아요율 (%)")
+    quality_score: Optional[int] = Field(default=None, ge=0, le=100, description="종합 벤치마킹 퀄리티 점수")
     duration_seconds: Optional[int] = Field(default=None, ge=0, description="영상 길이(초)")
     reason: str = Field(..., min_length=1, description="이 영상을 추천하는 이유")
     trend_keywords: list[str] = Field(
@@ -100,8 +137,11 @@ class RecommendResponse(BaseModel):
     """POST /api/recommend 응답 스키마."""
 
     category: str
+    video_format: VideoFormat = "all"
     benchmark_creator: Optional[str] = None
     user_topic: Optional[str] = None
     mode: Literal["trending", "creator"] = "trending"
     is_mock: bool = False
+    search_query_used: Optional[str] = Field(default=None, description="실제 YouTube 검색에 사용한 핵심 쿼리")
+    message: Optional[str] = Field(default=None, description="검색 결과 없음·입력 오류 안내 메시지")
     videos: list[VideoCandidate] = Field(default_factory=list)

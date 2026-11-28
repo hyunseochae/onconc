@@ -17,14 +17,22 @@ from backend.services.youtube_api import (
 def search_trending_videos_tool(
     category: str,
     user_topic: Optional[str] = None,
-    max_results: int = 5,
+    max_results: int = 12,
+    raw_query: Optional[str] = None,
+    video_duration: Optional[str] = None,
+    published_after: Optional[str] = None,
+    order: str = "relevance",
 ) -> dict[str, Any]:
-    """카테고리(및 선택적 주제)를 기준으로 YouTube 인기/급상승 영상을 검색합니다."""
+    """카테고리(및 선택적 주제)를 기준으로 YouTube 관련 인기 영상을 검색합니다."""
     try:
         videos = search_trending_videos(
             category=category,
             user_topic=user_topic,
             max_results=max_results,
+            raw_query=raw_query,
+            video_duration=video_duration,
+            published_after=published_after,
+            order=order,
         )
         return {
             "ok": True,
@@ -51,6 +59,7 @@ def get_creator_videos_tool(
     creator_name: str,
     category: Optional[str] = None,
     max_results: int = 5,
+    video_duration: Optional[str] = None,
 ) -> dict[str, Any]:
     """지정한 벤치마킹 크리에이터 채널의 대표/인기 영상을 조회합니다."""
     try:
@@ -58,6 +67,7 @@ def get_creator_videos_tool(
             creator_name=creator_name,
             category=category,
             max_results=max_results,
+            video_duration=video_duration,
         )
         return {
             "ok": True,

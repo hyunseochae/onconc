@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import type { RecommendRequest, TotalTrendRequest } from "@/types/api";
+import type { RecommendRequest, TotalTrendRequest, VideoFormat } from "@/types/api";
 
 const PRESET_CATEGORIES = [
   "IT 리뷰",
@@ -15,8 +15,11 @@ const PRESET_CATEGORIES = [
 interface InputFormProps {
   loadingTrends: boolean;
   loadingRecommend: boolean;
+  videoFormat: VideoFormat;
+  onFormatChange: (format: VideoFormat) => void;
   externalTopic?: string | null;
   selectedTrend?: string | null;
+  selectedSearchQuery?: string | null;
   onDiscoverTrends: (request: TotalTrendRequest) => void;
   onSubmit: (request: RecommendRequest) => void;
 }
@@ -24,8 +27,11 @@ interface InputFormProps {
 export function InputForm({
   loadingTrends,
   loadingRecommend,
+  videoFormat,
+  onFormatChange,
   externalTopic,
   selectedTrend,
+  selectedSearchQuery,
   onDiscoverTrends,
   onSubmit,
 }: InputFormProps) {
@@ -43,11 +49,16 @@ export function InputForm({
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!category.trim()) return;
+    const trimmedTopic = userTopic.trim() || null;
+    const useTrendQuery =
+      Boolean(selectedSearchQuery) && Boolean(trimmedTopic) && trimmedTopic === externalTopic;
     onSubmit({
       category: category.trim(),
+      video_format: videoFormat,
       benchmark_creator: benchmarkCreator.trim() || null,
-      user_topic: userTopic.trim() || null,
+      user_topic: trimmedTopic,
       selected_trend: selectedTrend || null,
+      search_query: useTrendQuery ? selectedSearchQuery : null,
       max_results: maxResults,
     });
   };
@@ -56,6 +67,7 @@ export function InputForm({
     if (!category.trim()) return;
     onDiscoverTrends({
       category: category.trim(),
+      video_format: videoFormat,
       benchmark_creator: benchmarkCreator.trim() || null,
       user_topic: userTopic.trim() || null,
       max_trends: 4,
@@ -66,12 +78,32 @@ export function InputForm({
     <section className="card">
       <div className="card-title">
         <div>
-          <h2>1단계. 콘텐츠 정보 입력 &amp; Total Trend 탐색</h2>
+          <h2>1단계. 포맷 · 콘텐츠 정보 입력 &amp; Total Trend 탐색</h2>
           <p className="muted">
-            주제가 막막하다면 <strong>Total Trend Agent</strong>로 먼저 최신 트렌드를 찾고, 바로{" "}
-            <strong>YouTube Trend Agent</strong>로 벤치마킹 영상을 추천받으세요.
+            먼저 <strong>숏츠 / 롱폼</strong> 포맷을 고르면 추천 유튜브 영상과 최종 스토리보드 길이가 자동으로 맞춰집니다.
           </p>
         </div>
+      </div>
+
+      {/* 콘텐츠 포맷 선택 (숏츠 vs 롱폼) */}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 14, alignItems: "center" }}>
+        <span style={{ fontSize: 13, fontWeight: 700, color: "#cbd5e1", marginRight: 4 }}>
+          제작 포맷
+        </span>
+        <button
+          type="button"
+          className={`tab-btn ${videoFormat === "shorts" ? "active" : ""}`}
+          onClick={() => onFormatChange("shorts")}
+        >
+          숏츠 (세로형 · 최대 3분)
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${videoFormat === "longform" ? "active" : ""}`}
+          onClick={() => onFormatChange("longform")}
+        >
+          롱폼 (가로형 일반 영상)
+        </button>
       </div>
 
       <div className="chip-row">

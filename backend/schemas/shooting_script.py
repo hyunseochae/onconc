@@ -35,7 +35,7 @@ class ShootingScriptRequest(BaseModel):
     video_title: str = ""
     channel_name: Optional[str] = None
     video_url: Optional[str] = None
-    target_length_sec: int = Field(default=30, ge=5, le=600)
+    target_length_sec: int = Field(default=30, ge=5, le=1800)
     hook_type: str = ""
     hook_summary: str = ""
     success_factors: list[str] = Field(default_factory=list)

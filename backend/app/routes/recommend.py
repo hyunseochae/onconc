@@ -17,12 +17,16 @@ async def recommend_videos(request: RecommendRequest) -> RecommendResponse:
         state_out = await youtube_trend_graph.ainvoke(
             {
                 "category": request.category.strip(),
+                "video_format": request.video_format,
                 "benchmark_creator": request.benchmark_creator.strip()
                 if request.benchmark_creator
                 else None,
                 "user_topic": request.user_topic.strip() if request.user_topic else None,
                 "selected_trend": request.selected_trend.strip()
                 if request.selected_trend
+                else None,
+                "search_query": request.search_query.strip()
+                if request.search_query
                 else None,
                 "max_results": request.max_results,
             }
@@ -34,10 +38,13 @@ async def recommend_videos(request: RecommendRequest) -> RecommendResponse:
         mode = state_out.get("recommend_mode", "trending")
         return RecommendResponse(
             category=request.category.strip(),
+            video_format=state_out.get("video_format", request.video_format),
             benchmark_creator=request.benchmark_creator,
             user_topic=request.user_topic,
             mode="creator" if mode == "creator" else "trending",
             is_mock=bool(state_out.get("trend_is_mock", False)),
+            search_query_used=state_out.get("recommend_search_query"),
+            message=state_out.get("recommend_message"),
             videos=videos,
         )
     except Exception as exc:

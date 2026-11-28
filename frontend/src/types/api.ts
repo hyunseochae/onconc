@@ -1,19 +1,31 @@
 // backend/schemas/*.py와 1:1 대응하는 TypeScript 타입 정의
 
+export type VideoFormat = "shorts" | "longform" | "all";
+
 export interface TotalTrendRequest {
   category: string;
+  video_format?: VideoFormat;
   benchmark_creator?: string | null;
   user_topic?: string | null;
   max_trends?: number;
 }
 
+export interface TrendEvidence {
+  source_type: "youtube_recent" | "youtube_popular" | "google_news" | "google_trends";
+  title: string;
+  url?: string | null;
+  metric?: string | null;
+}
+
 export interface TrendTopicItem {
   trend_id: string;
   keyword: string;
+  search_query: string;
   category_fit: string;
   summary: string;
   suggested_angle: string;
   source_signals: string[];
+  evidences?: TrendEvidence[];
   heat_score: number;
 }
 
@@ -23,13 +35,16 @@ export interface TotalTrendResponse {
   overall_trend_brief: string;
   trends: TrendTopicItem[];
   is_mock: boolean;
+  message?: string | null;
 }
 
 export interface RecommendRequest {
   category: string;
+  video_format?: VideoFormat;
   benchmark_creator?: string | null;
   user_topic?: string | null;
   selected_trend?: string | null;
+  search_query?: string | null;
   max_results?: number;
 }
 
@@ -43,6 +58,10 @@ export interface VideoCandidate {
   view_count?: number | null;
   like_count?: number | null;
   comment_count?: number | null;
+  channel_subscriber_count?: number | null;
+  outlier_ratio?: number | null;
+  like_rate?: number | null;
+  quality_score?: number | null;
   duration_seconds?: number | null;
   reason: string;
   trend_keywords: string[];
@@ -50,10 +69,13 @@ export interface VideoCandidate {
 
 export interface RecommendResponse {
   category: string;
+  video_format?: VideoFormat;
   benchmark_creator?: string | null;
   user_topic?: string | null;
   mode: "trending" | "creator";
   is_mock: boolean;
+  search_query_used?: string | null;
+  message?: string | null;
   videos: VideoCandidate[];
 }
 
@@ -108,6 +130,10 @@ export interface AnalysisReport {
   video_url: string;
   video_title: string;
   channel_name: string;
+  view_count?: number | null;
+  like_count?: number | null;
+  comment_count?: number | null;
+  analyzed_comment_count?: number;
   transcript_source: "youtube_transcript" | "whisper_stt" | "unavailable";
   transcript_summary: string;
   transcript_text: string;

@@ -20,15 +20,18 @@ import type {
   TotalTrendResponse,
   TrendTopicItem,
   VideoCandidate,
+  VideoFormat,
 } from "@/types/api";
 
 type ResultTab = "script" | "final" | "risk" | "detail";
 
 export default function HomePage() {
+  const [videoFormat, setVideoFormat] = useState<VideoFormat>("shorts");
   const [lastTrendRequest, setLastTrendRequest] = useState<TotalTrendRequest | null>(null);
   const [loadingTrends, setLoadingTrends] = useState(false);
   const [totalTrends, setTotalTrends] = useState<TotalTrendResponse | null>(null);
   const [selectedTrend, setSelectedTrend] = useState<string | null>(null);
+  const [selectedSearchQuery, setSelectedSearchQuery] = useState<string | null>(null);
   const [appliedTopic, setAppliedTopic] = useState<string | null>(null);
   const [lastRequest, setLastRequest] = useState<RecommendRequest | null>(null);
   const [recommending, setRecommending] = useState(false);
@@ -68,18 +71,22 @@ export default function HomePage() {
 
   const handleApplyTrend = (item: TrendTopicItem) => {
     setSelectedTrend(item.keyword);
+    setSelectedSearchQuery(item.search_query || null);
     setAppliedTopic(item.keyword);
   };
 
   const handleSearchYoutubeWithTrend = async (item: TrendTopicItem) => {
     setSelectedTrend(item.keyword);
+    setSelectedSearchQuery(item.search_query || null);
     setAppliedTopic(item.keyword);
     const category = totalTrends?.category || lastTrendRequest?.category || "IT 리뷰";
     await handleRecommend({
       category,
+      video_format: videoFormat,
       benchmark_creator: lastTrendRequest?.benchmark_creator || null,
       user_topic: item.keyword,
       selected_trend: item.keyword,
+      search_query: item.search_query || null,
       max_results: 4,
     });
   };
@@ -130,7 +137,7 @@ export default function HomePage() {
     </header>
 
     {errorMessage && <div className="error-banner" role="alert">{errorMessage}</div>}
-    <InputForm loadingTrends={loadingTrends} loadingRecommend={recommending} externalTopic={appliedTopic} selectedTrend={selectedTrend} onDiscoverTrends={handleDiscoverTrends} onSubmit={handleRecommend} />
+    <InputForm loadingTrends={loadingTrends} loadingRecommend={recommending} videoFormat={videoFormat} onFormatChange={setVideoFormat} externalTopic={appliedTopic} selectedTrend={selectedTrend} selectedSearchQuery={selectedSearchQuery} onDiscoverTrends={handleDiscoverTrends} onSubmit={handleRecommend} />
     {totalTrends && <TotalTrendPanel data={totalTrends} selectedTrendKeyword={selectedTrend} recommending={recommending} onApplyTrend={handleApplyTrend} onSearchYoutubeWithTrend={handleSearchYoutubeWithTrend} />}
     {recommendation && <VideoRecommendList recommendation={recommendation} selectedVideoId={selectedVideo?.video_id ?? null} analyzing={analyzing} onSelectVideo={handleSelectVideo} />}
 
@@ -141,7 +148,7 @@ export default function HomePage() {
         {([["script", "1. 대본 초안"], ["final", "2. 최종 리포트"], ["risk", "3. 나락감지"], ["detail", "4. 상세 리포트"]] as [ResultTab, string][]).map(([id, label]) => <button key={id} type="button" className={`tab-btn ${activeTab === id ? "active" : ""}`} onClick={() => setActiveTab(id)}>{label}</button>)}
       </nav>
       {analysisReport && activeTab === "script" && <ScriptResultPanel report={analysisReport} category={category} userTopic={userTopic} trendKeywords={selectedVideo?.trend_keywords} />}
-      {analysisReport && activeTab === "final" && <AnalysisSummaryCard report={analysisReport} selectedVideo={selectedVideo} category={category} userTopic={userTopic} riskReport={riskReport} />}
+      {analysisReport && activeTab === "final" && <AnalysisSummaryCard report={analysisReport} selectedVideo={selectedVideo} category={category} userTopic={userTopic} videoFormat={lastRequest?.video_format || videoFormat} riskReport={riskReport} />}
       {activeTab === "risk" && (riskReport ? <RiskReportPanel report={riskReport} /> : <section className="card"><h2>3. 나락감지</h2><p className="muted">원본 영상 위험 요소를 점검 중입니다. 분석이 끝나면 근거와 수정 권고를 보여드려요.</p></section>)}
       {analysisReport && activeTab === "detail" && <DetailedReportPanel report={analysisReport} />}
     </>}

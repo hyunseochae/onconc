@@ -17,9 +17,11 @@ from backend.graph.state import CreatorAgentState
 async def trend_node(state: CreatorAgentState) -> dict[str, Any]:
     """LangGraph discovery_graph(youtube_trend_graph)에서 실행되는 비동기 YouTube Trend 노드."""
     category = state.get("category", "").strip()
+    video_format = state.get("video_format", "all")
     benchmark_creator = state.get("benchmark_creator")
     selected_trend = state.get("selected_trend")
     user_topic = state.get("user_topic") or selected_trend
+    search_query = state.get("search_query")
     max_results = int(state.get("max_results", 5))
 
     response = await asyncio.to_thread(
@@ -28,11 +30,16 @@ async def trend_node(state: CreatorAgentState) -> dict[str, Any]:
         benchmark_creator=benchmark_creator,
         user_topic=user_topic,
         max_results=max_results,
+        search_query=search_query,
+        video_format=video_format,
     )
     return {
+        "video_format": response.video_format,
         "recommend_mode": response.mode,
         "recommended_videos": [v.model_dump() for v in response.videos],
         "trend_is_mock": response.is_mock,
+        "recommend_search_query": response.search_query_used,
+        "recommend_message": response.message,
         "current_step": "youtube_trend_completed",
     }
 

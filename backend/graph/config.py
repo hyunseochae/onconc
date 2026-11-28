@@ -35,7 +35,7 @@ class GraphConfig:
     vlm_image_detail: str = "low"
 
     max_concurrent_jobs: int = 2
-    max_top_comments: int = 20
+    max_top_comments: int = 30
 
     @property
     def has_openai_key(self) -> bool:
@@ -61,7 +61,7 @@ def load_config() -> GraphConfig:
         max_vlm_calls=min(int(os.getenv("ONCONC_MAX_VLM_CALLS", "2")), 2),
         max_vlm_images_per_call=min(int(os.getenv("ONCONC_MAX_VLM_IMAGES_PER_CALL", "10")), 10),
         max_concurrent_jobs=int(os.getenv("ONCONC_MAX_CONCURRENT_JOBS", "2")),
-        max_top_comments=int(os.getenv("ONCONC_MAX_TOP_COMMENTS", "20")),
+        max_top_comments=int(os.getenv("ONCONC_MAX_TOP_COMMENTS", "30")),
     )
 
 

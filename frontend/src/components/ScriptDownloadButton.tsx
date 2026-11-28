@@ -11,6 +11,12 @@ export interface StoryboardSceneLike {
   outputStart: number;
   outputEnd: number;
   sourceSec: number;
+  sourceEndSec?: number;
+  sceneTitle?: string;
+  originalAnalysis?: string;
+  filmingIdea?: string;
+  narration?: string;
+  caption?: string;
   section?: SectionBreakdown;
   keyframe?: KeyframeMeta;
   utterance: string;
@@ -45,15 +51,19 @@ export function ScriptDownloadButton({ report, riskReport, selectedVideo, catego
     setError("");
 
     const sceneInputs: StoryboardSceneInput[] = scenes.map((scene) => {
-      const sourceEnd = Math.min(sourceDuration || Infinity, scene.sourceSec + (scene.outputEnd - scene.outputStart));
+      const sourceEnd =
+        scene.sourceEndSec ?? Math.min(sourceDuration || Infinity, scene.sourceSec + (scene.outputEnd - scene.outputStart));
       return {
         scene_no: scene.index + 1,
-        time_range: `${Math.round(scene.outputStart)}초–${Math.round(scene.outputEnd)}초`,
+        time_range:
+          lengthSec >= 60
+            ? `${clock(scene.outputStart)}–${clock(scene.outputEnd)}`
+            : `${Math.round(scene.outputStart)}초–${Math.round(scene.outputEnd)}초`,
         source_timecode: `${clock(scene.sourceSec)}–${clock(sourceEnd)}`,
-        section_title: scene.section?.section_title || "",
-        original_analysis: scene.section?.narrative_summary || "",
-        filming_reference: scene.section?.visual_notes || "",
-        original_utterance: scene.utterance || "",
+        section_title: scene.sceneTitle || scene.section?.section_title || "",
+        original_analysis: scene.originalAnalysis || scene.section?.narrative_summary || "",
+        filming_reference: scene.filmingIdea || scene.section?.visual_notes || "",
+        original_utterance: scene.utterance || scene.narration || "",
         keyframe_url: scene.keyframe?.image_url || null,
         keyframe_label: scene.keyframe?.timestamp_label || null,
       };
@@ -90,7 +100,7 @@ export function ScriptDownloadButton({ report, riskReport, selectedVideo, catego
       <button type="button" className="btn btn-primary" disabled={loading || !scenes.length} onClick={handleClick} style={{ background: "#10b981" }}>
         {loading ? "대본 생성 중..." : "대본 다운로드"}
       </button>
-      <small style={{ color: "var(--text-muted)", fontSize: 10 }}>{loading ? "AI가 장면별 행동강령·멘트·자막을 쓰고 있어요 (최대 1분)" : riskReport ? `${lengthSec}초 · 나락감지 결과 반영` : `${lengthSec}초 · 나락감지 완료 전`}</small>
+      <small style={{ color: "var(--text-muted)", fontSize: 10 }}>{loading ? "AI가 장면별 행동강령·멘트·자막을 쓰고 있어요 (최대 1분)" : riskReport ? `${lengthSec >= 60 ? `${Math.round(lengthSec / 60)}분` : `${lengthSec}초`} · 나락감지 결과 반영` : `${lengthSec >= 60 ? `${Math.round(lengthSec / 60)}분` : `${lengthSec}초`} · 나락감지 완료 전`}</small>
       {error && <p className="title-error" role="alert">{error}</p>}
     </div>
   );

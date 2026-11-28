@@ -21,6 +21,7 @@ async def discover_total_trends(request: TotalTrendRequest) -> TotalTrendRespons
         state_out = await total_trend_graph.ainvoke(
             {
                 "category": request.category.strip(),
+                "video_format": request.video_format,
                 "benchmark_creator": request.benchmark_creator.strip()
                 if request.benchmark_creator
                 else None,
@@ -38,6 +39,7 @@ async def discover_total_trends(request: TotalTrendRequest) -> TotalTrendRespons
             overall_trend_brief=str(state_out.get("total_trend_brief", "")),
             trends=trends,
             is_mock=bool(state_out.get("total_trend_is_mock", False)),
+            message=state_out.get("total_trend_message"),
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"전체 트렌드 탐색 실패: {exc}") from exc

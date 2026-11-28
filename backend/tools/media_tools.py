@@ -114,26 +114,46 @@ def extract_keyframes_tool(video_url: str, max_keyframes: int = 24) -> dict[str,
         }
 
 
+COMMENTS_CACHE_VERSION = 2
+
+
 @tool
-def fetch_top_comments_tool(video_url: str, max_results: int = 20) -> dict[str, Any]:
-    """YouTube 영상의 인기 댓글을 수집해 시청자 반응·칭찬/비판 포인트를 파악합니다."""
+def fetch_top_comments_tool(video_url: str, max_results: int = 30) -> dict[str, Any]:
+    """YouTube 영상의 좋아요 상위 댓글(기본 30개)을 수집해 시청자 반응·칭찬/비판 포인트를 파악합니다."""
     try:
         video_id = extract_video_id(video_url)
+        target = max(1, min(max_results, max(config.max_top_comments, 30)))
         cached = load_json_cache(video_id, "comments.json")
-        if cached and "comments" in cached:
+        if (
+            cached
+            and cached.get("cache_version") == COMMENTS_CACHE_VERSION
+            and "comments" in cached
+            and len(cached["comments"]) >= min(target, cached.get("requested_count", target))
+        ):
+            sliced = cached["comments"][:target]
             return {
                 "ok": True,
                 "video_id": video_id,
                 "cached": True,
-                "count": len(cached["comments"]),
-                "comments": cached["comments"][:max_results],
+                "count": len(sliced),
+                "comments": sliced,
             }
 
         comments = fetch_top_comments(
             video_id=video_id,
-            max_results=max(1, min(max_results, config.max_top_comments)),
+            max_results=target,
         )
-        save_json_cache(video_id, "comments.json", {"video_id": video_id, "comments": comments})
+        save_json_cache(
+            video_id,
+            "comments.json",
+            {
+                "cache_version": COMMENTS_CACHE_VERSION,
+                "video_id": video_id,
+                "sorted_by": "like_count_desc",
+                "requested_count": target,
+                "comments": comments,
+            },
+        )
         return {
             "ok": True,
             "video_id": video_id,

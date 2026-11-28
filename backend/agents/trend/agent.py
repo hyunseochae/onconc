@@ -1,4 +1,4 @@
-"""1~3번 YouTube Trend Agent: YouTube 검색 툴 연동 및 벤치마킹 영상 추천 에이전트.
+"""1~3번 YouTube Trend Agent: 2-트랙 후보 수집 + 품질 컷 + 구독자 대비 떡상 지수 + LLM 관련도/퀄리티 랭킹.
 
 [팀원 커스터마이징 가이드]
 - 기존 디렉토리(backend/agents/trend/)를 유지하면서 YouTube Trend Agent 역할을 담당합니다.
@@ -10,28 +10,40 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 import json
+import math
 from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
+from backend.agents.total_trend.agent import validate_content_input
 from backend.agents.trend.prompts import TREND_SYSTEM_PROMPT, TREND_USER_PROMPT_TEMPLATE
 from backend.graph.config import config
 from backend.schemas.discovery import RecommendResponse, VideoCandidate
+from backend.services.youtube_api import (
+    batch_check_youtube_shorts,
+    build_clean_youtube_query,
+    fetch_channel_subscriber_counts,
+)
 from backend.tools.discovery_tools import (
     get_creator_videos_tool,
     search_trending_videos_tool,
 )
 
 
-class _VideoReasonItem(BaseModel):
+class _VideoRelevanceItem(BaseModel):
     video_id: str
-    reason: str
+    relevance_score: int = Field(default=0, ge=0, le=100)
+    content_quality_score: int = Field(default=60, ge=0, le=100)
+    is_relevant: bool = False
+    reason: str = ""
     trend_keywords: list[str] = Field(default_factory=list)
 
 
-class _VideoReasonsBatch(BaseModel):
-    items: list[_VideoReasonItem] = Field(default_factory=list)
+class _VideoRelevanceBatch(BaseModel):
+    items: list[_VideoRelevanceItem] = Field(default_factory=list)
 
 
 def _build_mock_candidates(
@@ -40,7 +52,7 @@ def _build_mock_candidates(
     user_topic: Optional[str],
     max_results: int,
 ) -> list[VideoCandidate]:
-    """API 키 미설정 또는 검색 실패 시 즉시 E2E 테스트 가능한 샘플 추천 목록을 생성합니다."""
+    """YOUTUBE_API_KEY가 아예 설정되지 않은 개발 환경 전용 샘플 추천 목록."""
     creator_label = benchmark_creator or f"{category} 대표 크리에이터"
     topic_label = user_topic or f"{category} 핵심 트렌드"
 
@@ -53,6 +65,12 @@ def _build_mock_candidates(
             thumbnail_url="https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
             published_at="2026-10-15T09:00:00Z",
             view_count=482000,
+            like_count=18400,
+            comment_count=620,
+            channel_subscriber_count=95000,
+            outlier_ratio=5.07,
+            like_rate=3.82,
+            quality_score=91,
             duration_seconds=312,
             reason=f"초반 10초 안에 결론을 선공개해 이탈률을 낮추는 구조로, '{topic_label}' 주제에 바로 응용하기 좋습니다.",
             trend_keywords=[category, "초반훅", "요약포맷"],
@@ -65,6 +83,12 @@ def _build_mock_candidates(
             thumbnail_url="https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg",
             published_at="2026-10-28T11:30:00Z",
             view_count=319500,
+            like_count=12100,
+            comment_count=430,
+            channel_subscriber_count=110000,
+            outlier_ratio=2.9,
+            like_rate=3.79,
+            quality_score=87,
             duration_seconds=445,
             reason="비교 실험형 구성과 자막 템포가 우수하며, 협찬/표시광고 및 비교 표현 리스크 점검 연습에도 적합합니다.",
             trend_keywords=[category, "비교리뷰", "솔직후기"],
@@ -77,6 +101,12 @@ def _build_mock_candidates(
             thumbnail_url="https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg",
             published_at="2026-11-05T14:00:00Z",
             view_count=224800,
+            like_count=9400,
+            comment_count=310,
+            channel_subscriber_count=62000,
+            outlier_ratio=3.63,
+            like_rate=4.18,
+            quality_score=85,
             duration_seconds=380,
             reason="문제 제기 → 오해 교정 → 체크리스트 정리 흐름이 명확해 시청 지속 시간과 댓글 참여가 높은 포맷입니다.",
             trend_keywords=[category, "실수방지", "체크리스트"],
@@ -89,6 +119,12 @@ def _build_mock_candidates(
             thumbnail_url="https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg",
             published_at="2026-11-12T08:15:00Z",
             view_count=178400,
+            like_count=7200,
+            comment_count=245,
+            channel_subscriber_count=84000,
+            outlier_ratio=2.12,
+            like_rate=4.04,
+            quality_score=83,
             duration_seconds=510,
             reason="근거 자료 화면 인서트와 빠른 B-roll 전환이 돋보여 정보성 채널 벤치마킹 레퍼런스로 적합합니다.",
             trend_keywords=[category, "데이터검증", "정보형"],
@@ -97,16 +133,189 @@ def _build_mock_candidates(
     return samples[: max(1, min(max_results, len(samples)))]
 
 
-def _enrich_with_llm(
+def _days_since(published_at: Optional[str]) -> int:
+    if not published_at:
+        return 180
+    try:
+        dt = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
+        return max(1, (datetime.now(timezone.utc) - dt).days)
+    except Exception:
+        return 180
+
+
+def _enrich_quality_metrics(videos: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """채널 구독자 수를 1회 일괄 조회해 떡상 지수(outlier_ratio), 좋아요율(like_rate), 정량 품질 점수를 계산합니다."""
+    if not videos:
+        return []
+
+    channel_ids = [str(v.get("channel_id") or "") for v in videos if v.get("channel_id")]
+    subs_map = fetch_channel_subscriber_counts(channel_ids) if (channel_ids and config.has_youtube_key) else {}
+
+    enriched: list[dict[str, Any]] = []
+    for v in videos:
+        item = dict(v)
+        views = int(item.get("view_count") or 0)
+        likes = item.get("like_count")
+        comments = item.get("comment_count")
+        cid = item.get("channel_id")
+        subs = subs_map.get(cid) if cid else None
+
+        like_rate: Optional[float] = None
+        if likes is not None and views > 0:
+            like_rate = round((int(likes) / float(views)) * 100.0, 2)
+
+        outlier_ratio: Optional[float] = None
+        if subs is not None and subs >= 500 and views > 0:
+            outlier_ratio = round(views / float(subs), 2)
+
+        days = _days_since(item.get("published_at"))
+        views_per_day = views / float(days)
+
+        # 정량 품질 점수 (0~100): 조회수 규모 + 떡상 지수 + 좋아요율 + 일평균 조회수 - 스팸 감점
+        view_score = min(35.0, max(0.0, (math.log10(max(views, 1)) - 2.0) * 8.5))
+        outlier_score = (
+            min(25.0, math.log1p(outlier_ratio) * 11.0)
+            if outlier_ratio is not None
+            else 8.0
+        )
+        engage_score = (
+            min(20.0, like_rate * 4.5)
+            if like_rate is not None
+            else 6.0
+        )
+        velocity_score = min(20.0, max(0.0, math.log10(max(views_per_day, 1.0)) * 4.5))
+
+        penalty = 0.0
+        title = str(item.get("title") or "")
+        if title.count("#") >= 5:
+            penalty += 10.0
+        if comments is not None and int(comments) == 0:
+            penalty += 8.0
+        if like_rate is not None and views >= 10000 and like_rate < 0.4:
+            # 광고 집행/어그로로 조회수 대비 좋아요율이 극단적으로 낮은 경우 감점
+            penalty += 15.0
+
+        quant_score = max(0.0, min(100.0, view_score + outlier_score + engage_score + velocity_score - penalty))
+
+        item["channel_subscriber_count"] = subs
+        item["outlier_ratio"] = outlier_ratio
+        item["like_rate"] = like_rate
+        item["views_per_day"] = round(views_per_day, 1)
+        item["quant_quality_score"] = round(quant_score, 1)
+        enriched.append(item)
+
+    enriched.sort(key=lambda x: x["quant_quality_score"], reverse=True)
+    return enriched
+
+
+def _apply_quality_floor(
+    videos: list[dict[str, Any]],
+    max_results: int,
+) -> list[dict[str, Any]]:
+    """단계적 최소 조회수·참여도 컷을 적용해 저퀄 양산형 영상을 걸러냅니다."""
+    if not videos:
+        return []
+
+    # 1) 가능한 경우 댓글 활성 + 좋아요율 정상 + 최소 조회수 컷을 단계적으로 완화하며 충분한 풀 확보
+    min_pool = max(max_results * 2, 8)
+    for min_views, min_like_rate, require_comments in [
+        (10000, 0.5, True),
+        (3000, 0.4, True),
+        (1000, 0.0, False),
+    ]:
+        passed = [
+            v for v in videos
+            if int(v.get("view_count") or 0) >= min_views
+            and (v.get("like_rate") is None or float(v["like_rate"]) >= min_like_rate)
+            and (not require_comments or v.get("comment_count") is None or int(v["comment_count"]) > 0)
+        ]
+        if len(passed) >= min_pool:
+            return passed
+        if len(passed) >= max_results:
+            # 부족한 만큼 차순위 고품질 후보 보충
+            seen = {v["video_id"] for v in passed}
+            extras = [v for v in videos if v["video_id"] not in seen][: min_pool - len(passed)]
+            return passed + extras
+
+    return videos
+
+
+def _select_diverse_by_channel(
+    items: list[Any],
+    max_results: int,
+    get_channel_key: Any,
+    allow_duplicates: bool = False,
+) -> list[Any]:
+    """trending 모드에서 한 채널 영상이 중복 도배되지 않도록 채널당 1개 우선(부족 시 최대 2개)으로 선별합니다."""
+    if allow_duplicates or len(items) <= 1:
+        return items[:max_results]
+
+    selected: list[Any] = []
+    counts: dict[str, int] = {}
+    overflow: list[Any] = []
+
+    for item in items:
+        key = str(get_channel_key(item) or "").strip().lower()
+        if key and counts.get(key, 0) >= 1:
+            overflow.append(item)
+            continue
+        selected.append(item)
+        if key:
+            counts[key] = counts.get(key, 0) + 1
+        if len(selected) >= max_results:
+            return selected
+
+    # 고유 채널이 부족할 때만 채널당 최대 2개까지 보충
+    for item in overflow:
+        key = str(get_channel_key(item) or "").strip().lower()
+        if key and counts.get(key, 0) >= 2:
+            continue
+        selected.append(item)
+        if key:
+            counts[key] = counts.get(key, 0) + 1
+        if len(selected) >= max_results:
+            break
+
+    return selected
+
+
+def _to_candidate(
+    v: dict[str, Any],
+    reason: str,
+    trend_keywords: list[str],
+    quality_score: Optional[int] = None,
+) -> VideoCandidate:
+    return VideoCandidate(
+        video_id=v["video_id"],
+        url=v["url"],
+        title=v["title"],
+        channel_name=v["channel_name"],
+        thumbnail_url=v.get("thumbnail_url"),
+        published_at=v.get("published_at"),
+        view_count=v.get("view_count"),
+        like_count=v.get("like_count"),
+        comment_count=v.get("comment_count"),
+        channel_subscriber_count=v.get("channel_subscriber_count"),
+        outlier_ratio=v.get("outlier_ratio"),
+        like_rate=v.get("like_rate"),
+        quality_score=quality_score if quality_score is not None else int(round(v.get("quant_quality_score", 70))),
+        duration_seconds=v.get("duration_seconds"),
+        reason=reason,
+        trend_keywords=trend_keywords,
+    )
+
+
+def _rank_and_filter_with_llm(
     raw_videos: list[dict[str, Any]],
     category: str,
     benchmark_creator: Optional[str],
     user_topic: Optional[str],
+    search_query: str,
     mode: str,
     max_results: int,
-) -> Optional[RecommendResponse]:
-    """검색된 실제 YouTube 영상 목록에 대해 경량 JSON(reason·keywords만)으로 빠르게 추천 이유를 생성합니다."""
-    if not config.has_openai_key:
+) -> Optional[list[VideoCandidate]]:
+    """정량 품질 필터를 통과한 상위 15개 후보를 LLM으로 관련도·콘텐츠 완성도 평가 후 최종 랭킹합니다."""
+    if not config.has_openai_key or not raw_videos:
         return None
 
     try:
@@ -116,24 +325,43 @@ def _enrich_with_llm(
         llm = ChatOpenAI(
             model=config.llm_model,
             api_key=config.openai_api_key,
-            temperature=0.3,
-        ).with_structured_output(_VideoReasonsBatch)
+            temperature=0.1,
+            max_tokens=1300,
+        ).with_structured_output(_VideoRelevanceBatch)
 
+        # LLM에 넘길 15개 후보도 한 채널이 도배되지 않도록 사전 다양화 (최대 2개/채널 우선)
+        pre_diverse = (
+            raw_videos[:15]
+            if mode == "creator"
+            else _select_diverse_by_channel(
+                raw_videos,
+                max_results=15,
+                get_channel_key=lambda v: v.get("channel_id") or v.get("channel_name"),
+                allow_duplicates=False,
+            )
+        )
         compact_videos = [
             {
                 "video_id": v["video_id"],
                 "title": v["title"],
                 "channel_name": v["channel_name"],
                 "view_count": v.get("view_count"),
+                "subscriber_count": v.get("channel_subscriber_count"),
+                "outlier_ratio": v.get("outlier_ratio"),
+                "like_rate_pct": v.get("like_rate"),
+                "comment_count": v.get("comment_count"),
+                "published_at": (v.get("published_at") or "")[:10],
                 "duration_seconds": v.get("duration_seconds"),
+                "description": (v.get("description") or "")[:100],
             }
-            for v in raw_videos[:max_results]
+            for v in pre_diverse
         ]
 
         user_prompt = TREND_USER_PROMPT_TEMPLATE.format(
             category=category,
-            benchmark_creator=benchmark_creator or "미지정 (카테고리 급상승 탐색)",
+            benchmark_creator=benchmark_creator or "미지정 (카테고리·주제 탐색)",
             user_topic=user_topic or "미지정",
+            search_query=search_query,
             mode=mode,
             max_results=max_results,
             raw_videos_json=json.dumps(compact_videos, ensure_ascii=False),
@@ -144,45 +372,201 @@ def _enrich_with_llm(
                 HumanMessage(content=user_prompt),
             ]
         )
-        if not isinstance(batch, _VideoReasonsBatch):
+        if not isinstance(batch, _VideoRelevanceBatch):
             return None
 
-        reason_map = {item.video_id: item for item in batch.items}
-        candidates: list[VideoCandidate] = []
-        for v in raw_videos[:max_results]:
-            enriched = reason_map.get(v["video_id"])
-            candidates.append(
-                VideoCandidate(
-                    video_id=v["video_id"],
-                    url=v["url"],
-                    title=v["title"],
-                    channel_name=v["channel_name"],
-                    thumbnail_url=v.get("thumbnail_url"),
-                    published_at=v.get("published_at"),
-                    view_count=v.get("view_count"),
-                    duration_seconds=v.get("duration_seconds"),
+        raw_map = {v["video_id"]: v for v in raw_videos}
+        scored: list[tuple[float, dict[str, Any], _VideoRelevanceItem]] = []
+        for item in batch.items:
+            raw_v = raw_map.get(item.video_id)
+            if not raw_v:
+                continue
+            if not item.is_relevant or item.relevance_score < 55:
+                continue
+
+            quant = float(raw_v.get("quant_quality_score", 50.0))
+            # 최종 퀄리티 점수: 관련도(35%) + LLM 기획/콘텐츠 완성도(20%) + 정량 품질·떡상·참여도(45%)
+            final_score = (
+                item.relevance_score * 0.35
+                + item.content_quality_score * 0.20
+                + quant * 0.45
+            )
+            scored.append((final_score, raw_v, item))
+
+        scored.sort(key=lambda x: x[0], reverse=True)
+        diverse_scored = _select_diverse_by_channel(
+            scored,
+            max_results=max_results,
+            get_channel_key=lambda entry: entry[1].get("channel_id") or entry[1].get("channel_name"),
+            allow_duplicates=(mode == "creator"),
+        )
+        selected: list[VideoCandidate] = []
+        for final_score, raw_v, item in diverse_scored:
+            selected.append(
+                _to_candidate(
+                    raw_v,
                     reason=(
-                        enriched.reason
-                        if enriched and enriched.reason
-                        else f"'{category}' 카테고리에서 높은 반응을 얻고 있는 레퍼런스 영상입니다."
+                        item.reason
+                        or f"'{user_topic or category}' 주제와 관련도가 높고 시청자 반응이 검증된 영상입니다."
                     ),
-                    trend_keywords=(
-                        enriched.trend_keywords
-                        if enriched and enriched.trend_keywords
-                        else [kw for kw in [category, user_topic] if kw]
-                    ),
+                    trend_keywords=item.trend_keywords or [kw for kw in [category, user_topic] if kw],
+                    quality_score=max(1, min(100, int(round(final_score)))),
                 )
             )
-        return RecommendResponse(
-            category=category,
-            benchmark_creator=benchmark_creator,
-            user_topic=user_topic,
-            mode="creator" if mode == "creator" else "trending",
-            is_mock=False,
-            videos=candidates,
-        )
+        return selected
     except Exception:
         return None
+
+
+def _filter_videos_by_format(
+    videos: list[dict[str, Any]],
+    video_format: str,
+) -> list[dict[str, Any]]:
+    """세로형 숏츠(최대 3분=180초, /shorts/ 200 OK)와 가로형 롱폼(/shorts/ 303 또는 3분 초과)을 정확히 구분합니다."""
+    if video_format == "shorts":
+        candidates = [
+            v for v in videos
+            if v.get("duration_seconds") is not None and 5 <= int(v["duration_seconds"]) <= 185
+        ]
+        if not candidates:
+            return []
+        shorts_flags = batch_check_youtube_shorts([v["video_id"] for v in candidates])
+        verified_shorts: list[dict[str, Any]] = []
+        for v in candidates:
+            flag = shorts_flags.get(v["video_id"])
+            if flag is True:
+                verified_shorts.append(v)
+            elif flag is None:
+                title_lower = str(v.get("title", "")).lower()
+                if "#short" in title_lower or int(v["duration_seconds"]) <= 60:
+                    verified_shorts.append(v)
+        return verified_shorts
+
+    if video_format == "longform":
+        short_range_ids = [
+            v["video_id"]
+            for v in videos
+            if v.get("duration_seconds") is not None and int(v["duration_seconds"]) <= 185
+        ]
+        shorts_flags = batch_check_youtube_shorts(short_range_ids) if short_range_ids else {}
+        longform_videos: list[dict[str, Any]] = []
+        for v in videos:
+            dur = v.get("duration_seconds")
+            if dur is None or int(dur) > 3600:
+                continue
+            if int(dur) > 185:
+                longform_videos.append(v)
+            elif shorts_flags.get(v["video_id"]) is False and int(dur) >= 60:
+                longform_videos.append(v)
+        return longform_videos
+
+    return videos
+
+
+def _dedup_videos(video_lists: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    seen: set[str] = set()
+    merged: list[dict[str, Any]] = []
+    for vlist in video_lists:
+        for v in vlist:
+            vid = v.get("video_id")
+            if vid and vid not in seen:
+                seen.add(vid)
+                merged.append(v)
+    return merged
+
+
+def _search_candidates(
+    mode: str,
+    category: str,
+    benchmark_creator: Optional[str],
+    user_topic: Optional[str],
+    query: str,
+    pool_size: int,
+    video_format: str = "all",
+) -> tuple[bool, list[dict[str, Any]]]:
+    """2-트랙 병렬 검색(관련도순 + 최근 180일 인기순)으로 고퀄 후보 풀(25~35개)을 확보합니다."""
+    yt_duration = (
+        "short" if video_format == "shorts"
+        else ("medium" if video_format == "longform" else None)
+    )
+    effective_query = (
+        f"{query} shorts".strip()
+        if (video_format == "shorts" and "short" not in query.lower() and "쇼츠" not in query)
+        else query
+    )
+
+    if mode == "creator" and benchmark_creator:
+        tool_result = get_creator_videos_tool.invoke(
+            {
+                "creator_name": benchmark_creator.strip(),
+                "category": user_topic or category,
+                "max_results": pool_size,
+                "video_duration": yt_duration,
+            }
+        )
+        ok = bool(tool_result.get("ok"))
+        raw = tool_result.get("videos", []) if ok else []
+        filtered = _filter_videos_by_format(raw, video_format)
+        return ok, filtered
+
+    # trending 모드: 트랙 A(relevance) + 트랙 B(최근 180일 viewCount) 병렬 수집
+    published_after_180d = (
+        datetime.now(timezone.utc) - timedelta(days=180)
+    ).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_rel = pool.submit(
+            search_trending_videos_tool.invoke,
+            {
+                "category": category,
+                "user_topic": user_topic,
+                "max_results": pool_size,
+                "raw_query": effective_query,
+                "video_duration": yt_duration,
+                "order": "relevance",
+            },
+        )
+        f_pop = pool.submit(
+            search_trending_videos_tool.invoke,
+            {
+                "category": category,
+                "user_topic": user_topic,
+                "max_results": pool_size,
+                "raw_query": query,
+                "video_duration": yt_duration,
+                "published_after": published_after_180d,
+                "order": "viewCount",
+            },
+        )
+        res_rel = f_rel.result()
+        res_pop = f_pop.result()
+
+    ok = bool(res_rel.get("ok") or res_pop.get("ok"))
+    merged_raw = _dedup_videos(
+        [
+            res_rel.get("videos", []) if res_rel.get("ok") else [],
+            res_pop.get("videos", []) if res_pop.get("ok") else [],
+        ]
+    )
+    filtered = _filter_videos_by_format(merged_raw, video_format)
+
+    # 롱폼에서 medium(4~20분) 외 20분+ 고퀄 영상이 필요하거나 후보가 적으면 보강
+    if ok and len(filtered) < 4:
+        extra_res = search_trending_videos_tool.invoke(
+            {
+                "category": category,
+                "user_topic": user_topic,
+                "max_results": pool_size,
+                "raw_query": query,
+                "video_duration": "short" if video_format == "shorts" else None,
+                "order": "relevance",
+            }
+        )
+        if extra_res.get("ok"):
+            extra_filtered = _filter_videos_by_format(extra_res.get("videos", []), video_format)
+            filtered = _dedup_videos([filtered, extra_filtered])
+
+    return ok, filtered
 
 
 def run_trend_agent(
@@ -190,78 +574,167 @@ def run_trend_agent(
     benchmark_creator: Optional[str] = None,
     user_topic: Optional[str] = None,
     max_results: int = 5,
+    search_query: Optional[str] = None,
+    video_format: str = "all",
 ) -> RecommendResponse:
-    """1~2단계 Trend Agent 실행 진입점."""
+    """1~2단계 YouTube Trend Agent 실행 진입점 (2-트랙 수집 + 품질 컷 + 떡상 지수 + LLM 랭킹)."""
     mode = "creator" if (benchmark_creator and benchmark_creator.strip()) else "trending"
+    normalized_format = video_format if video_format in {"shorts", "longform", "all"} else "all"
 
-    if mode == "creator":
-        tool_result = get_creator_videos_tool.invoke(
-            {
-                "creator_name": benchmark_creator.strip(),
-                "category": category,
-                "max_results": max_results,
-            }
-        )
-    else:
-        tool_result = search_trending_videos_tool.invoke(
-            {
-                "category": category,
-                "user_topic": user_topic,
-                "max_results": max_results,
-            }
-        )
-
-    raw_videos: list[dict[str, Any]] = tool_result.get("videos", []) if tool_result.get("ok") else []
-
-    if raw_videos:
-        llm_enriched = _enrich_with_llm(
-            raw_videos=raw_videos,
-            category=category,
-            benchmark_creator=benchmark_creator,
-            user_topic=user_topic,
-            mode=mode,
-            max_results=max_results,
-        )
-        if llm_enriched is not None:
-            return llm_enriched
-
-        # OpenAI 키가 없어도 실제 YouTube 검색 결과는 그대로 반환
-        candidates = [
-            VideoCandidate(
-                video_id=v["video_id"],
-                url=v["url"],
-                title=v["title"],
-                channel_name=v["channel_name"],
-                thumbnail_url=v.get("thumbnail_url"),
-                published_at=v.get("published_at"),
-                view_count=v.get("view_count"),
-                duration_seconds=v.get("duration_seconds"),
-                reason=(
-                    f"'{benchmark_creator}' 채널의 대표 인기 영상으로 포맷·화법 벤치마킹에 적합합니다."
-                    if mode == "creator"
-                    else f"'{category}' 카테고리에서 높은 조회수를 기록 중인 레퍼런스 영상입니다."
-                ),
-                trend_keywords=[kw for kw in [category, user_topic] if kw],
-            )
-            for v in raw_videos[:max_results]
-        ]
+    # 1) 입력 가드레일: 무의미한 입력(자모 나열 등) 즉시 차단
+    invalid_msg = validate_content_input(category, user_topic, benchmark_creator)
+    if invalid_msg:
         return RecommendResponse(
             category=category,
+            video_format=normalized_format,  # type: ignore[arg-type]
             benchmark_creator=benchmark_creator,
             user_topic=user_topic,
             mode=mode,
             is_mock=False,
-            videos=candidates,
+            message=invalid_msg,
+            videos=[],
         )
 
-    # YouTube API 키가 없거나 검색 실패 시 Mock 결과로 안전하게 fallback
-    return RecommendResponse(
+    # 2) 개발 환경(YouTube API 키 미설정)일 때만 Mock 반환
+    if not config.has_youtube_key:
+        mocks = _build_mock_candidates(category, benchmark_creator, user_topic, max_results)
+        if normalized_format == "shorts":
+            for m in mocks:
+                m.duration_seconds = 42
+        return RecommendResponse(
+            category=category,
+            video_format=normalized_format,  # type: ignore[arg-type]
+            benchmark_creator=benchmark_creator,
+            user_topic=user_topic,
+            mode=mode,
+            is_mock=True,
+            search_query_used=search_query or build_clean_youtube_query(category, user_topic),
+            videos=mocks,
+        )
+
+    # 3) 2-트랙 병렬 후보 수집 + 구독자/떡상지수/좋아요율 계산 + 단계적 품질 컷
+    primary_query = (search_query or "").strip() or build_clean_youtube_query(category, user_topic, max_tokens=4)
+    pool_size = 16
+    ok, raw_videos = _search_candidates(
+        mode=mode,
         category=category,
         benchmark_creator=benchmark_creator,
         user_topic=user_topic,
+        query=primary_query,
+        pool_size=pool_size,
+        video_format=normalized_format,
+    )
+
+    used_query = primary_query
+    candidates: list[VideoCandidate] = []
+
+    if raw_videos:
+        quality_enriched = _enrich_quality_metrics(raw_videos)
+        quality_pool = _apply_quality_floor(quality_enriched, max_results=max_results)
+
+        filtered = _rank_and_filter_with_llm(
+            raw_videos=quality_pool,
+            category=category,
+            benchmark_creator=benchmark_creator,
+            user_topic=user_topic,
+            search_query=used_query,
+            mode=mode,
+            max_results=max_results,
+        )
+        if filtered is not None:
+            candidates = filtered
+        else:
+            diverse_pool = _select_diverse_by_channel(
+                quality_pool,
+                max_results=max_results,
+                get_channel_key=lambda v: v.get("channel_id") or v.get("channel_name"),
+                allow_duplicates=(mode == "creator"),
+            )
+            candidates = [
+                _to_candidate(
+                    v,
+                    reason=(
+                        f"'{benchmark_creator}' 채널의 관련 대표 영상입니다."
+                        if mode == "creator"
+                        else f"'{used_query}' 검색 결과 중 조회수·참여도가 우수한 영상입니다."
+                    ),
+                    trend_keywords=[kw for kw in [category, user_topic] if kw],
+                )
+                for v in diverse_pool
+            ]
+
+    # 4) 1차 검색에서 통과 영상이 0건이면 핵심 2단어로 축약해 1회 자동 재검색 (trending 모드)
+    if not candidates and mode == "trending":
+        relaxed_query = build_clean_youtube_query(category, user_topic, max_tokens=2)
+        if relaxed_query and relaxed_query != primary_query:
+            used_query = relaxed_query
+            ok2, retry_videos = _search_candidates(
+                mode=mode,
+                category=category,
+                benchmark_creator=None,
+                user_topic=user_topic,
+                query=relaxed_query,
+                pool_size=pool_size,
+                video_format=normalized_format,
+            )
+            ok = ok or ok2
+            if retry_videos:
+                retry_enriched = _enrich_quality_metrics(retry_videos)
+                retry_pool = _apply_quality_floor(retry_enriched, max_results=max_results)
+                filtered_retry = _rank_and_filter_with_llm(
+                    raw_videos=retry_pool,
+                    category=category,
+                    benchmark_creator=None,
+                    user_topic=user_topic,
+                    search_query=relaxed_query,
+                    mode=mode,
+                    max_results=max_results,
+                )
+                candidates = filtered_retry if filtered_retry is not None else [
+                    _to_candidate(
+                        v,
+                        reason=f"'{relaxed_query}' 키워드와 관련된 고반응 영상입니다.",
+                        trend_keywords=[kw for kw in [category, user_topic] if kw],
+                    )
+                    for v in retry_pool[:max_results]
+                ]
+
+    # 5) 일치 영상 없음 안내 (가짜 Mock 금지)
+    if not candidates:
+        format_label = "세로형 숏츠(최대 3분)" if normalized_format == "shorts" else ("가로형 롱폼" if normalized_format == "longform" else "유튜브")
+        if mode == "creator" and benchmark_creator:
+            msg = (
+                f"'{benchmark_creator}' 채널에서 조건에 맞는 {format_label} 영상을 찾지 못했습니다. "
+                "정확한 유튜브 채널명을 입력하거나 포맷/검색어를 바꿔보세요."
+            )
+        elif not ok:
+            msg = "YouTube API 검색 중 일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."
+        else:
+            msg = (
+                f"'{user_topic or category}'(검색어: {used_query})에 맞는 {format_label} 영상을 찾지 못했습니다. "
+                "주제를 2~3단어 핵심 키워드로 줄이거나 다른 포맷을 선택해 보세요."
+            )
+        return RecommendResponse(
+            category=category,
+            video_format=normalized_format,  # type: ignore[arg-type]
+            benchmark_creator=benchmark_creator,
+            user_topic=user_topic,
+            mode=mode,
+            is_mock=False,
+            search_query_used=used_query,
+            message=msg,
+            videos=[],
+        )
+
+    return RecommendResponse(
+        category=category,
+        video_format=normalized_format,  # type: ignore[arg-type]
+        benchmark_creator=benchmark_creator,
+        user_topic=user_topic,
         mode=mode,
-        is_mock=True,
-        videos=_build_mock_candidates(category, benchmark_creator, user_topic, max_results),
+        is_mock=False,
+        search_query_used=used_query,
+        videos=candidates,
     )
 
 

@@ -1,6 +1,6 @@
-# Onconc
+# 떡상각 (Onconc)
 
-멀티 에이전트 기반 크리에이터 벤치마킹 & 리스크 감지 웹 서비스입니다.
+멀티 에이전트 기반 크리에이터 벤치마킹 & 리스크 사전 감지 웹 서비스입니다.
 자세한 아키텍처 및 제약 조건은 [onconc_project_structure.md](./onconc_project_structure.md)를 참고하세요.
 
 ## 프로젝트 구조
@@ -88,3 +88,82 @@ npm run dev
 ```bash
 docker compose up --build
 ```
+
+---
+
+## 트러블슈팅 및 고도화 기록 (원인 · 해결 방안 · 해결)
+
+### 1. 로컬 환경 `ffmpeg` 미설치 시 키프레임 추출 실패
+- **원인:** `yt-dlp`가 `bestvideo+bestaudio` 병합 포맷을 요청하면서 로컬에 `ffmpeg`가 없을 때 에러로 중단되었고, 키프레임 추출에는 오디오가 불필요한데도 불필요한 병합을 수행하고 있었습니다.
+- **해결 방안:** 키프레임 추출은 단일 저해상도 비디오 스트림만 다운로드하고, 자막 없는 영상의 STT 오디오 다운로드도 `ffmpeg`가 없을 때 Whisper가 바로 지원하는 `.m4a` 원본을 사용하도록 분기합니다.
+- **해결:** `backend/services/media_pipeline.py`의 `yt-dlp` 포맷을 단일 비디오 스트림 우선으로 변경하고 `shutil.which("ffmpeg")` 조건 분기를 추가했습니다. 로컬 Mac(`ffmpeg` 미설치)에서도 정상 추출 및 임시 파일 즉시 삭제(0건 잔여)를 검증했습니다.
+
+### 2. 파이프라인 과도한 지연(약 160초) 및 브라우저 진행률 5% 멈춤
+- **원인:**
+  1. `Analysis Agent`가 ReAct 6턴 직렬 툴콜링 + 중복 구조화 LLM 호출을 수행하고, LLM이 21개 `KeyframeMeta` JSON까지 토큰으로 재생성해 5단계만 ~110초가 걸렸습니다.
+  2. Next.js `rewrites()` 개발 프록시가 SSE(`text/event-stream`)를 버퍼링·30초 타임아웃시키고, macOS에서 `localhost`가 IPv6(`::1`)로 먼저 해석되면서 브라우저 진행률이 `5%`에 고정되었습니다.
+- **해결 방안:**
+  1. 전처리 3종(자막·키프레임·댓글)을 `ThreadPoolExecutor`로 병렬화하고, `PySceneDetect`에 `downscale=3, frame_skip=2`를 적용합니다.
+  2. `_AnalysisLLMOutput` 경량 스키마로 정적 메타데이터 에코를 제거하고, VLM 결과 캐싱(`vlm_analysis.json`) 및 5단계 세부 SSE 진행률(`12% → 18% → 32% → 44%`)을 실시간 전송합니다.
+  3. Next.js App Router 전용 pass-through SSE 라우트(`frontend/src/app/api/analyze/route.ts`)를 두고 IPv4(`127.0.0.1:8000`)로 직접 스트리밍합니다.
+- **해결:** `backend/agents/analysis/agent.py`, `backend/app/routes/analyze.py`, `backend/services/vlm_service.py`, `frontend/src/app/api/analyze/route.ts`를 수정해 `localhost:3000` 실측 기준 **0.5초 만에 실시간 진행률 전환**, 전체 처리 시간을 **~160초 → ~42초(약 4배 단축)**로 개선했습니다.
+
+### 3. 영상 초반(0~8초)만 분석·노출되던 문제 및 20분 이상 장편 영상 키프레임 누락
+- **원인:**
+  1. 프론트엔드가 `keyframes.slice(0, 8)`만 표시하고 백엔드도 `keyframes[:12]`·`transcript[:3000]`만 LLM에 넘겨 후반부·결말이 잘렸습니다.
+  2. `max_video_duration_sec`가 `1200초`(20분)로 제한되어 28분 이상 영상에서 키프레임 추출이 스킵되고 스토리보드에 썸네일만 표시되었습니다.
+- **해결 방안:**
+  1. 키프레임·자막·VLM 분석(전반부 0~50% + 후반부 50~100%)이 항상 `00:00 ~ 영상 종료` 전 구간을 균등 커버하도록 샘플링을 재설계합니다.
+  2. 최대 허용 길이를 `3600초`(60분)로 확장하고, 15분 초과 장편은 OpenCV 직접 시크로 고속 추출해 전 구간 24장을 수 초 내 확보합니다.
+- **해결:** `backend/graph/config.py`, `backend/services/media_pipeline.py`, `backend/tools/media_tools.py`, `backend/agents/analysis/agent.py`, `frontend/src/components/AnalysisSummaryCard.tsx`를 수정하고, 28분 39초 영상(`AEyY84onZqw`)에서 `00:00 ~ 28:38` 키프레임 24장이 17.9초 만에 정상 추출됨을 검증했습니다.
+
+### 4. 세로 쇼츠(9:16) 스토리보드 이미지 잘림 및 저화질(`144x256`) 추출
+- **원인:** CSS에서 `aspect-ratio: 16 / 9; object-fit: cover;`를 강제해 세로 영상 상하 70%가 잘렸고, `yt-dlp`의 `height<=360` 필터가 세로 쇼츠에 적용되면서 `144x256` 저화질이 받아졌습니다.
+- **해결 방안:** `object-fit: contain`과 자연 비율 레이아웃으로 변경해 잘림을 없애고, `yt-dlp` 필터를 `width<=480, height<=854` 기준으로 조정해 세로 쇼츠도 선명하게 추출합니다.
+- **해결:** `frontend/src/app/globals.css`, `frontend/src/components/VisualStoryboardPanel.tsx`, `backend/services/media_pipeline.py`를 수정하고, 스토리보드를 **왼쪽 전체 사진 + 오른쪽 화면 앵글·대사·자막 추천 1행 가로 레이아웃**으로 개편했습니다.
+
+### 5. 최종 리포트 좋아요 수·댓글 수 `확인 불가` 및 인기 댓글 30개 요약 미반영
+- **원인:** `youtube_api.py`는 `like_count`·`comment_count`를 조회했지만 `trend/agent.py`에서 `VideoCandidate` 생성 시 누락되어 `null`이 전달되었고, 댓글 수집도 기본 20건 중 상위 8건(`[:8]`)만 정렬 없이 LLM에 전달되고 있었습니다.
+- **해결 방안:** 추천 단계부터 `like_count`·`comment_count`를 전달하고 분석 단계에서도 누락 시 `fetch_video_statistics()`로 직접 보강합니다. 댓글은 최대 100건을 가져온 뒤 `like_count` 내림차순으로 **진짜 좋아요 상위 30개**를 선별해 전부 요약에 반영합니다.
+- **해결:** `backend/services/youtube_api.py`, `backend/agents/trend/agent.py`, `backend/tools/media_tools.py`, `backend/schemas/analysis.py`, `backend/agents/analysis/agent.py`, `frontend/src/components/AnalysisSummaryCard.tsx`를 수정해 실제 조회수·좋아요·댓글 수와 `좋아요 상위 30개 댓글 요약` 표시를 라이브 검증했습니다.
+
+### 6. 이상 입력 할루시네이션(가짜 제목 Mock) 및 트렌드 → 유튜브 검색 불일치
+- **원인:**
+  1. `ㅁㄴㅇㄹ` 같은 무의미 입력에 대한 가드레일이 없었고, YouTube 검색 결과가 0건일 때 개발용 `_build_mock_candidates()`가 호출되어 사용자 입력을 끼워 넣은 가짜 제목을 반환했습니다.
+  2. `Total Trend Agent`의 긴 문장형 `keyword`에 카테고리까지 붙여 `order="viewCount"`로 검색해 엉뚱한 대형 영상이 반환되었습니다.
+- **해결 방안:**
+  1. 자모 나열·반복 문자열·기호 입력을 사전 차단하는 `validate_content_input` 가드레일을 추가하고, YouTube API 키가 있을 때는 검색 결과 0건이어도 절대 Mock으로 떨어지지 않고 정직한 안내 메시지를 반환합니다.
+  2. `TrendTopicItem`에 화면용 `keyword`와 분리된 2~4단어 YouTube 전용 `search_query`를 추가하고, `order="relevance"` + LLM 관련도 필터(`relevance_score >= 55`) + 2단어 축약 자동 재검색을 도입합니다.
+- **해결:** `backend/schemas/discovery.py`, `backend/services/youtube_api.py`, `backend/agents/total_trend/*`, `backend/agents/trend/*`, `frontend/src/components/{TotalTrendPanel,InputForm,VideoRecommendList}.tsx`를 수정해 이상 입력 차단과 트렌드→유튜브 정확 매칭을 라이브 검증했습니다.
+
+### 7. `Total Trend Agent` 실시간 근거 투명성 부족 및 타 카테고리 잡음 혼입
+- **원인:** YouTube 검색에 최근 기간 필터(`publishedAfter`)가 없었고, 전역 인기 차트·구글 트렌드 및 `"IT 리뷰"`의 `"리뷰"` 단어가 과자·화장품·게임 등 타 분야 신호를 끌어와 근거 출처도 화면에 보이지 않았습니다.
+- **해결 방안:**
+  1. **4종 실시간 소스**를 병렬 수집하되 카테고리별 도메인 쿼리, YouTube `videoCategoryId`(IT=`28`, 뷰티=`26`, 운동=`17`, 브이로그=`22`, 게임=`20`), 최근 30일(`publishedAfter`)·최근 14일 뉴스(`when:14d`), Google Trends 카테고리 토큰 필터를 적용합니다.
+  2. 각 수집 신호에 `signal_id(S1..)`를 부여해 LLM은 ID만 선택하고 Python이 실제 제목·URL·조회수·업로드일을 매핑해 카드에 **실시간 수집 근거**로 노출합니다.
+- **해결:** `backend/tools/total_trend_tools.py`, `backend/agents/total_trend/{prompts,agent}.py`, `frontend/src/components/TotalTrendPanel.tsx`를 수정해 `IT 리뷰` 테스트 시 4/4 모두 순수 IT 최신 트렌드와 실제 클릭 가능한 근거 링크가 노출됨을 검증했습니다.
+
+### 8. 숏츠(세로형 · 최대 3분) vs 롱폼(가로형) 포맷 일관성 부족
+- **원인:** 최종 리포트 스토리보드 길이 선택지가 20·30·45초(숏츠 기준)로만 고정되어 있었고, 추천 단계에서 세로형 숏츠(최대 3분)와 가로형 롱폼을 구분하지 않았습니다.
+- **해결 방안:** 최상단 입력부에 **제작 포맷(`숏츠: 세로형 · 최대 3분` / `롱폼: 가로형 일반 영상`)** 선택을 두고, `HEAD https://www.youtube.com/shorts/{video_id}` 병렬 판별(`200`=세로 숏츠, `303`=가로 롱폼)로 추천 영상을 정확히 필터링하며, 최종 스토리보드 길이 및 촬영 대본 PDF 상한(최대 30분)까지 포맷에 연동합니다.
+- **해결:** `backend/services/youtube_api.py`, `backend/agents/trend/agent.py`, `backend/schemas/shooting_script.py`, `frontend/src/components/{InputForm,VideoRecommendList,AnalysisSummaryCard,ScriptDownloadButton}.tsx`를 수정해 숏츠/롱폼 양쪽 모두 100% 정확한 포맷 필터링과 동적 스토리보드(`20초~3분` vs `3분~15분`)를 검증했습니다.
+
+### 9. YouTube 추천 영상 퀄리티 저하 및 동일 채널 도배 문제
+- **원인:** 관련도순 단일 검색에서 저조회수·무반응 양산형 영상이 함께 섞였고, 채널 구독자 대비 성과(떡상 지수)와 좋아요율·채널 다양성 제한이 없어 한 채널 영상이 여러 개 중복 노출되었습니다.
+- **해결 방안:**
+  1. **2-트랙 병렬 수집**(`order="relevance"` + 최근 180일 `order="viewCount"`)으로 후보 25~30개를 확보합니다.
+  2. `channels?part=statistics` 일괄 조회로 **구독자 대비 떡상 지수(`outlier_ratio = views / subs`)**·**좋아요율(`like_rate`)**·일평균 조회수를 계산하고 단계적 최소 조회수/참여도 컷 + LLM 기획 완성도 평가를 합산해 랭킹합니다.
+  3. `trending` 모드에서 LLM 평가 전·후 모두 **채널당 1개 우선(고유 채널 부족 시 최대 2개)** 다양성 제한을 적용합니다.
+- **해결:** `backend/services/youtube_api.py`, `backend/agents/trend/{agent,prompts}.py`, `frontend/src/components/VideoRecommendList.tsx`를 수정해 추천 카드에 `퀄리티 점수`·`구독자 대비 N배 떡상`·`좋아요율 %` 배지를 노출하고, 다중 채널의 검증된 고반응 영상이 추천됨을 라이브 검증했습니다 (`pytest` **26/26 통과**).
+
+### 10. 스토리보드 마지막 장면 중복 이미지·동일 텍스트·나레이션/자막 누락
+- **원인:**
+  1. 각 장면의 원본 기준 시점을 `sourceSec = (sourceDuration * index) / (n - 1)`로 계산해 마지막 장면이 항상 영상 끝점(`sourceDuration`, 예: `00:35–00:35`)에 매핑되었고, 이 시점 이후에 시작하는 자막 세그먼트가 없어 마지막 장면의 나레이션·화면 자막이 `"근거를 확인할 수 없습니다"`로 비어 있었습니다.
+  2. 키프레임을 장면별 최근접 타임스탬프로 독립 선택하면서 중복 방지 로직이 없어 마지막 두 장면이 동일한 이미지를 선택했습니다.
+  3. `report.sections` 수(2~5개)보다 스토리보드 장면 수(4~15개)가 많아 인접 장면이 같은 섹션을 공유할 때 `원본 분석`과 `새 영상 촬영안 · 참고`에 동일한 문장이 그대로 복사되었습니다.
+- **해결 방안:**
+  1. 원본 전체 길이를 `n`개의 연속 비겹침 구간 `[start, end]`으로 분할해 마지막 장면도 실제 결말 구간을 커버하도록 변경하고, 구간 매칭 + 경계 직전 발화 보강 + 미사용 세그먼트 우선 배정으로 모든 장면(특히 엔딩)의 나레이션·자막을 누락 없이 채웁니다.
+  2. 키프레임 배정에 단조 증가 고유 할당과 인접 프레임 시간 간격 페널티를 적용해 모든 장면이 서로 다른 키프레임을 사용하도록 보장합니다.
+  3. 같은 `SectionBreakdown`을 공유하는 장면들의 순번(`subIndex/subTotal`)과 구간 대사·편집 패턴·포맷(`9:16`/`16:9`)을 조합해 장면 제목·원본 분석·촬영안·자막을 비트별로 차별화하고, 촬영 대본 PDF 다운로드(`ScriptDownloadButton`)에도 동일하게 연동합니다.
+- **해결:** `frontend/src/lib/storyboard.ts`를 신설하고 `frontend/src/components/{AnalysisSummaryCard,ScriptDownloadButton}.tsx`를 수정해 실제 분석 캐시 데이터 기준 전체 장면 키프레임 고유성, 마지막/직전 장면 텍스트 차별화 및 엔딩 나레이션·자막 정상 출력을 검증했습니다.
+

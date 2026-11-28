@@ -29,6 +29,16 @@ def test_total_trend_node_produces_valid_response_in_fallback_mode(
         "_fetch_youtube_signal_titles",
         lambda *args, **kwargs: [],
     )
+    monkeypatch.setattr(
+        total_trend_tools,
+        "_fetch_youtube_kr_popular",
+        lambda *args, **kwargs: [],
+    )
+    monkeypatch.setattr(
+        total_trend_tools,
+        "_fetch_google_trends_kr",
+        lambda *args, **kwargs: [],
+    )
 
     state_out = asyncio.run(
         total_trend_node(
@@ -65,6 +75,16 @@ def test_post_api_trends_endpoint_returns_200(monkeypatch: pytest.MonkeyPatch) -
         "_fetch_youtube_signal_titles",
         lambda *args, **kwargs: [],
     )
+    monkeypatch.setattr(
+        total_trend_tools,
+        "_fetch_youtube_kr_popular",
+        lambda *args, **kwargs: [],
+    )
+    monkeypatch.setattr(
+        total_trend_tools,
+        "_fetch_google_trends_kr",
+        lambda *args, **kwargs: [],
+    )
 
     client = TestClient(app)
     resp = client.post(
@@ -75,3 +95,23 @@ def test_post_api_trends_endpoint_returns_200(monkeypatch: pytest.MonkeyPatch) -
     data = TotalTrendResponse.model_validate(resp.json())
     assert data.category == "요리/먹방"
     assert len(data.trends) == 3
+    assert all(t.search_query for t in data.trends)
+
+
+def test_nonsensical_input_is_blocked_without_hallucinating_mock_videos() -> None:
+    from backend.agents.trend.agent import run_youtube_trend_agent
+    from backend.services.youtube_api import build_clean_youtube_query
+
+    bad_trend = total_trend_agent_mod.run_total_trend_agent(category="ㅁㄴㅇㄹ", user_topic="ㅋㅋㅋㅋ")
+    assert bad_trend.trends == []
+    assert bad_trend.message
+
+    bad_rec = run_youtube_trend_agent(category="IT 리뷰", user_topic="ㅁㄴㅇㄹ")
+    assert bad_rec.videos == []
+    assert bad_rec.is_mock is False
+    assert bad_rec.message
+
+    clean_q = build_clean_youtube_query("IT 리뷰", "초보자가 무선 키보드에서 가장 많이 후회하는 실수 TOP 3")
+    assert len(clean_q.split()) <= 4
+    assert "키보드" in clean_q
+

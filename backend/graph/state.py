@@ -13,9 +13,11 @@ class CreatorAgentState(TypedDict, total=False):
 
     # 1~2단계 사용자 입력
     category: str
+    video_format: Literal["shorts", "longform", "all"]
     benchmark_creator: Optional[str]
     user_topic: Optional[str]
     selected_trend: Optional[str]
+    search_query: Optional[str]
     max_trends: int
     max_results: int
 
@@ -23,11 +25,14 @@ class CreatorAgentState(TypedDict, total=False):
     total_trend_brief: str
     total_trends: list[dict[str, Any]]  # list[TrendTopicItem.model_dump()]
     total_trend_is_mock: bool
+    total_trend_message: Optional[str]
 
     # 2~3단계 YouTube Trend Agent 출력
     recommend_mode: Literal["trending", "creator"]
     recommended_videos: list[dict[str, Any]]  # list[VideoCandidate.model_dump()]
     trend_is_mock: bool
+    recommend_search_query: Optional[str]
+    recommend_message: Optional[str]
 
     # 3~4단계 Human-in-the-Loop 선택 영상
     selected_video: dict[str, Any]  # VideoCandidate.model_dump()

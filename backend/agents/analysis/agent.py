@@ -25,6 +25,7 @@ from backend.services.storage import (
     load_json_cache,
     save_json_cache,
 )
+from backend.services.youtube_api import YouTubeAPIError, fetch_video_statistics
 from backend.tools.media_tools import (
     extract_keyframes_tool,
     fetch_top_comments_tool,
@@ -63,7 +64,10 @@ class _AnalysisLLMOutput(BaseModel):
         description="이 영상이 어떤 최신 트렌드·포맷·시청자 관심사와 연관되어 있는지 2~3개 문장",
     )
     success_factors: list[str] = Field(default_factory=list, description="핵심 성공 요인 2~3개")
-    audience_reaction_summary: str = Field(default="", description="시청자 댓글 반응 1~2문장 요약")
+    audience_reaction_summary: str = Field(
+        default="",
+        description="좋아요 상위 30개 댓글을 종합한 시청자 반응 3~4문장 요약 (핵심 공감/칭찬, 유머/인상 포인트, 질문/아쉬움 포함)",
+    )
     potential_risk_hints: list[PotentialRiskHint] = Field(
         default_factory=list,
         description="관찰된 잠재 리스크 힌트 1~3개",
@@ -188,6 +192,10 @@ def _build_fallback_report(
         video_url=video_url,
         video_title=video_title,
         channel_name=channel_name,
+        view_count=selected_video.get("view_count"),
+        like_count=selected_video.get("like_count"),
+        comment_count=selected_video.get("comment_count"),
+        analyzed_comment_count=len(comments),
         transcript_source=t_source,  # type: ignore[arg-type]
         transcript_summary=transcript_summary,
         transcript_text=str((transcript_res or {}).get("full_text", "")),
@@ -353,16 +361,43 @@ def run_analysis_agent(
 
     reset_vlm_budget()
 
-    if on_progress:
-        on_progress(18, "5단계: 자막·키프레임·인기 댓글을 병렬로 수집 중입니다...")
+    def _resolve_video_stats() -> dict[str, Optional[int]]:
+        stats = {
+            "view_count": selected_video.get("view_count"),
+            "like_count": selected_video.get("like_count"),
+            "comment_count": selected_video.get("comment_count"),
+        }
+        if (
+            stats["like_count"] is None
+            or stats["comment_count"] is None
+            or stats["view_count"] is None
+        ) and config.has_youtube_key:
+            try:
+                live_stats = fetch_video_statistics(video_id)
+                for key in ("view_count", "like_count", "comment_count"):
+                    if stats[key] is None and live_stats.get(key) is not None:
+                        stats[key] = live_stats[key]
+            except YouTubeAPIError:
+                pass
+        return stats
 
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    if on_progress:
+        on_progress(18, "5단계: 자막·키프레임·좋아요 상위 30개 댓글을 병렬로 수집 중입니다...")
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
         f_transcript = pool.submit(fetch_transcript_tool.invoke, {"video_url": video_url})
         f_keyframes = pool.submit(extract_keyframes_tool.invoke, {"video_url": video_url})
-        f_comments = pool.submit(fetch_top_comments_tool.invoke, {"video_url": video_url})
+        f_comments = pool.submit(
+            fetch_top_comments_tool.invoke,
+            {"video_url": video_url, "max_results": config.max_top_comments},
+        )
+        f_stats = pool.submit(_resolve_video_stats)
         transcript_res = f_transcript.result()
         keyframes_res = f_keyframes.result()
         comments_res = f_comments.result()
+        resolved_stats = f_stats.result()
+
+    selected_video = {**selected_video, **resolved_stats}
 
     keyframes = _load_cached_keyframes(video_id)
     if not keyframes and keyframes_res.get("ok"):
@@ -399,14 +434,16 @@ def run_analysis_agent(
                 max_tokens=1400,
             ).with_structured_output(_AnalysisLLMOutput)
 
-            compact_comments = (
-                [
-                    {"text": c.get("text", "")[:120], "likes": c.get("like_count", 0)}
-                    for c in comments_res.get("comments", [])[:8]
-                ]
-                if comments_res.get("ok")
-                else []
-            )
+            raw_comments = comments_res.get("comments", []) if comments_res.get("ok") else []
+            top_30_comments = sorted(
+                raw_comments,
+                key=lambda c: int(c.get("like_count", 0)),
+                reverse=True,
+            )[:30]
+            compact_comments = [
+                {"likes": int(c.get("like_count", 0)), "text": str(c.get("text", ""))[:160]}
+                for c in top_30_comments
+            ]
             full_duration_sec = (
                 max((kf.timestamp_sec for kf in keyframes), default=0.0)
                 or float(selected_video.get("duration_seconds") or 0.0)
@@ -455,7 +492,9 @@ def run_analysis_agent(
                             f"영상 전체 길이(00:00 ~ {format_timestamp(full_duration_sec)})를 끝까지 반영해 "
                             "핵심만 정확하게 한국어 분석 리포트를 생성하세요. "
                             f"구간(sections)은 00:00부터 종료 시점까지 영상 전체가 끊김 없이 커버되도록 {section_guide}로 나누고, "
-                            "각 설명은 1~2문장으로 작성하세요.\n\n"
+                            "각 설명은 1~2문장으로 작성하세요. "
+                            f"특히 `audience_reaction_summary`는 제공된 좋아요 상위 {len(compact_comments)}개 댓글(`top_comments`)을 종합해 "
+                            "주요 긍정/공감 반응, 인상 깊은 포인트, 아쉬움·질문·비판 반응을 구체적으로 3~4문장으로 요약하세요.\n\n"
                             f"{json.dumps(payload, ensure_ascii=False)}"
                         )
                     ),
@@ -477,6 +516,10 @@ def run_analysis_agent(
                     video_url=video_url,
                     video_title=video_title,
                     channel_name=channel_name,
+                    view_count=resolved_stats.get("view_count"),
+                    like_count=resolved_stats.get("like_count"),
+                    comment_count=resolved_stats.get("comment_count"),
+                    analyzed_comment_count=len(compact_comments),
                     transcript_source=transcript_source,  # type: ignore[arg-type]
                     transcript_summary=llm_out.transcript_summary,
                     transcript_text=str((transcript_res or {}).get("full_text", "")),

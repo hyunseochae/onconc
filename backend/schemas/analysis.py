@@ -83,6 +83,10 @@ class AnalysisReport(BaseModel):
     video_url: str
     video_title: str
     channel_name: str = ""
+    view_count: Optional[int] = Field(default=None, ge=0, description="조회수")
+    like_count: Optional[int] = Field(default=None, ge=0, description="좋아요 수")
+    comment_count: Optional[int] = Field(default=None, ge=0, description="전체 댓글 수")
+    analyzed_comment_count: int = Field(default=0, ge=0, description="요약에 반영된 좋아요 상위 댓글 수")
     transcript_source: Literal["youtube_transcript", "whisper_stt", "unavailable"] = "youtube_transcript"
     transcript_summary: str = Field(..., description="전체 대본/발화 요약")
     transcript_text: str = Field(default="", description="확보된 원본 영상 전체 자막/대사 원문")
