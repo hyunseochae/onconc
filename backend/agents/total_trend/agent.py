@@ -171,12 +171,15 @@ def run_total_trend_agent(
         try:
             from langchain_core.messages import HumanMessage, SystemMessage
             from langchain_openai import ChatOpenAI
+            from backend.graph.config import build_chat_openai_kwargs
 
             llm = ChatOpenAI(
-                model=config.llm_model,
-                api_key=config.openai_api_key,
-                temperature=0.3,
-                max_tokens=1300,
+                **build_chat_openai_kwargs(
+                    config.llm_model,
+                    api_key=config.openai_api_key,
+                    temperature=0.3,
+                    max_tokens=1300,
+                )
             ).with_structured_output(_LLMTotalTrendOutput)
 
             signal_list = signals.get("signals", []) if signals.get("ok") else []

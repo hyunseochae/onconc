@@ -31,12 +31,15 @@ def generate_title_ideas(request: TitleIdeasRequest) -> TitleIdeasResponse:
     try:
         from langchain_core.messages import HumanMessage, SystemMessage
         from langchain_openai import ChatOpenAI
+        from backend.graph.config import build_chat_openai_kwargs
 
         model = ChatOpenAI(
-            model=config.llm_model,
-            api_key=config.openai_api_key,
-            temperature=0.8,
-            max_tokens=450,
+            **build_chat_openai_kwargs(
+                config.llm_model,
+                api_key=config.openai_api_key,
+                temperature=0.8,
+                max_tokens=450,
+            )
         ).with_structured_output(TitleIdeasResponse)
         result = model.invoke([
             SystemMessage(content=(

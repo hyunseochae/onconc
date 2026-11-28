@@ -26,12 +26,15 @@ def run_risk_agent(
     try:
         from langchain_core.messages import HumanMessage, SystemMessage
         from langchain_openai import ChatOpenAI
+        from backend.graph.config import build_chat_openai_kwargs
 
         llm = ChatOpenAI(
-            model=config.llm_model,
-            api_key=config.openai_api_key,
-            temperature=0.2,
-            max_tokens=1400,
+            **build_chat_openai_kwargs(
+                config.pro_llm_model,
+                api_key=config.openai_api_key,
+                temperature=0.2,
+                max_tokens=1500,
+            )
         ).with_structured_output(RiskReport)
 
         compact_analysis = analysis_report.model_dump(

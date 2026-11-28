@@ -398,12 +398,15 @@ def _rank_and_filter_with_llm(
     try:
         from langchain_core.messages import HumanMessage, SystemMessage
         from langchain_openai import ChatOpenAI
+        from backend.graph.config import build_chat_openai_kwargs
 
         llm = ChatOpenAI(
-            model=config.llm_model,
-            api_key=config.openai_api_key,
-            temperature=0.1,
-            max_tokens=1300,
+            **build_chat_openai_kwargs(
+                config.llm_model,
+                api_key=config.openai_api_key,
+                temperature=0.1,
+                max_tokens=1300,
+            )
         ).with_structured_output(_VideoRelevanceBatch)
 
         # LLM에 넘길 15개 후보도 한 채널이 도배되지 않도록 사전 다양화 (최대 2개/채널 우선)
@@ -468,7 +471,15 @@ def _rank_and_filter_with_llm(
                 mm_blocks.append({"type": "text", "text": f"video_id={v['video_id']} | 제목={v['title']} | 채널={v['channel_name']}"})
                 mm_blocks.append({"type": "image_url", "image_url": {"url": thumb, "detail": "low"}})
             try:
-                batch = llm.invoke(
+                vlm_ranker = ChatOpenAI(
+                    **build_chat_openai_kwargs(
+                        config.vlm_model,
+                        api_key=config.openai_api_key,
+                        temperature=0.1,
+                        max_tokens=1500,
+                    )
+                ).with_structured_output(_VideoRelevanceBatch)
+                batch = vlm_ranker.invoke(
                     [
                         SystemMessage(content=TREND_SYSTEM_PROMPT),
                         HumanMessage(content=mm_blocks),

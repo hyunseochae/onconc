@@ -80,15 +80,38 @@ def analyze_keyframes_with_vlm(
 
     try:
         from openai import OpenAI
+        from backend.graph.config import is_reasoning_family_model, uses_max_completion_tokens
 
         client = OpenAI(api_key=config.openai_api_key)
-        response = client.chat.completions.create(
-            model=config.vlm_model,
-            messages=[{"role": "user", "content": content_blocks}],
-            temperature=0.2,
-            max_tokens=320,
-        )
-        analysis_text = (response.choices[0].message.content or "").strip()
+        candidate_models = [config.vlm_model]
+        if config.llm_model != config.vlm_model:
+            candidate_models.append(config.llm_model)
+
+        last_exc: Optional[Exception] = None
+        analysis_text = ""
+        for model_name in candidate_models:
+            try:
+                req_kwargs: dict[str, Any] = {
+                    "model": model_name,
+                    "messages": [{"role": "user", "content": content_blocks}],
+                }
+                if uses_max_completion_tokens(model_name):
+                    req_kwargs["max_completion_tokens"] = 1200 if is_reasoning_family_model(model_name) else 450
+                else:
+                    req_kwargs["max_tokens"] = 350
+                if not is_reasoning_family_model(model_name):
+                    req_kwargs["temperature"] = 0.2
+                response = client.chat.completions.create(**req_kwargs)
+                analysis_text = (response.choices[0].message.content or "").strip()
+                if analysis_text:
+                    break
+            except Exception as model_exc:  # noqa: BLE001
+                last_exc = model_exc
+                continue
+
+        if not analysis_text and last_exc is not None:
+            raise last_exc
+
         return {
             "segment_label": segment_label,
             "analyzed_count": len(resolved_frames),

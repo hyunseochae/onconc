@@ -426,12 +426,15 @@ def run_analysis_agent(
         try:
             from langchain_core.messages import HumanMessage, SystemMessage
             from langchain_openai import ChatOpenAI
+            from backend.graph.config import build_chat_openai_kwargs
 
             structured_llm = ChatOpenAI(
-                model=config.llm_model,
-                api_key=config.openai_api_key,
-                temperature=0.1,
-                max_tokens=1400,
+                **build_chat_openai_kwargs(
+                    config.pro_llm_model,
+                    api_key=config.openai_api_key,
+                    temperature=0.1,
+                    max_tokens=1600,
+                )
             ).with_structured_output(_AnalysisLLMOutput)
 
             raw_comments = comments_res.get("comments", []) if comments_res.get("ok") else []

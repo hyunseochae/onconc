@@ -20,8 +20,9 @@ class GraphConfig:
     openai_api_key: Optional[str] = None
     youtube_api_key: Optional[str] = None
 
-    llm_model: str = "gpt-4o-mini"
-    vlm_model: str = "gpt-4o-mini"
+    llm_model: str = "gpt-5.4-mini"
+    pro_llm_model: str = "gpt-6-luna"
+    vlm_model: str = "gpt-6-luna"
     stt_model: str = "whisper-1"
 
     recursion_limit: int = 25
@@ -46,13 +47,48 @@ class GraphConfig:
         return bool(self.youtube_api_key and not self.youtube_api_key.startswith("your_"))
 
 
+def is_reasoning_family_model(model: str) -> bool:
+    """custom temperature를 거부하거나 max_completion_tokens가 필요한 최신 모델 계열인지 판별합니다."""
+    m = (model or "").strip().lower()
+    return m.startswith(("gpt-6", "o1", "o3", "o4")) or m in {"gpt-5", "gpt-5-mini", "gpt-5-nano"}
+
+
+def uses_max_completion_tokens(model: str) -> bool:
+    """OpenAI Chat Completions API에서 max_tokens 대신 max_completion_tokens를 쓰는 모델인지 판별합니다."""
+    m = (model or "").strip().lower()
+    return m.startswith(("gpt-5", "gpt-6", "o1", "o3", "o4"))
+
+
+def build_chat_openai_kwargs(
+    model: str,
+    *,
+    api_key: Optional[str],
+    temperature: float = 0.2,
+    max_tokens: int = 1400,
+) -> dict[str, object]:
+    """LangChain ChatOpenAI 초기화 인자를 모델 계열(gpt-4/5/6)에 맞춰 안전하게 구성합니다."""
+    kwargs: dict[str, object] = {
+        "model": model,
+        "api_key": api_key,
+    }
+    if is_reasoning_family_model(model):
+        # 추론 모델은 temperature=1 고정이며 추론 토큰 여유가 필요
+        kwargs["max_tokens"] = max(max_tokens, 2400)
+    else:
+        kwargs["temperature"] = temperature
+        kwargs["max_tokens"] = max_tokens
+    return kwargs
+
+
 def load_config() -> GraphConfig:
     """환경 변수에서 GraphConfig 인스턴스를 로드합니다."""
+    fast_llm = os.getenv("ONCONC_LLM_MODEL", "gpt-5.4-mini")
     return GraphConfig(
         openai_api_key=os.getenv("OPENAI_API_KEY"),
         youtube_api_key=os.getenv("YOUTUBE_API_KEY"),
-        llm_model=os.getenv("ONCONC_LLM_MODEL", "gpt-4o-mini"),
-        vlm_model=os.getenv("ONCONC_VLM_MODEL", "gpt-4o-mini"),
+        llm_model=fast_llm,
+        pro_llm_model=os.getenv("ONCONC_PRO_LLM_MODEL", "gpt-6-luna"),
+        vlm_model=os.getenv("ONCONC_VLM_MODEL", "gpt-6-luna"),
         stt_model=os.getenv("ONCONC_STT_MODEL", "whisper-1"),
         recursion_limit=int(os.getenv("ONCONC_RECURSION_LIMIT", "25")),
         max_video_duration_sec=int(os.getenv("ONCONC_MAX_VIDEO_DURATION_SEC", "3600")),
