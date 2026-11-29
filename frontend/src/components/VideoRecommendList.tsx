@@ -40,7 +40,7 @@ export function VideoRecommendList({
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           {recommendation.video_format && recommendation.video_format !== "all" && (
             <span className="badge badge-safe">
-              {recommendation.video_format === "shorts" ? "세로형 숏츠 (최대 3분)" : "가로형 롱폼"}
+              {recommendation.video_format === "shorts" ? "Short-form" : "Long-form"}
             </span>
           )}
           <span className="badge badge-neutral">
