@@ -137,6 +137,7 @@ export interface AnalysisReport {
   transcript_source: "youtube_transcript" | "whisper_stt" | "unavailable";
   transcript_summary: string;
   transcript_text: string;
+  clean_script_lines?: string[];
   transcript_segments: TranscriptSegment[];
   target_audience: string;
   tone_and_manner: string;

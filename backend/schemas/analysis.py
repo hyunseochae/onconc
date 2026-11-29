@@ -90,6 +90,10 @@ class AnalysisReport(BaseModel):
     transcript_source: Literal["youtube_transcript", "whisper_stt", "unavailable"] = "youtube_transcript"
     transcript_summary: str = Field(..., description="전체 대본/발화 요약")
     transcript_text: str = Field(default="", description="확보된 원본 영상 전체 자막/대사 원문")
+    clean_script_lines: list[str] = Field(
+        default_factory=list,
+        description="원본 영상의 실제 발화를 한 문장(자연스러운 호흡) 단위로 정리한 대본 문장 목록",
+    )
     transcript_segments: list[TranscriptSegment] = Field(default_factory=list, description="원본 대사 타임라인")
     target_audience: str = Field(default="", description="예상 타깃 시청자층")
     tone_and_manner: str = Field(default="", description="화법 및 전반적 톤앤매너")

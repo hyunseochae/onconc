@@ -72,8 +72,9 @@ def build_chat_openai_kwargs(
         "api_key": api_key,
     }
     if is_reasoning_family_model(model):
-        # 추론 모델은 temperature=1 고정이며 추론 토큰 여유가 필요
-        kwargs["max_tokens"] = max(max_tokens, 2400)
+        # 추론 모델(gpt-6-luna 등)은 max_completion_tokens 안에 내부 추론 토큰까지 포함되므로
+        # JSON 잘림(fallback 전환)을 막기 위해 충분한 출력 버퍼를 확보합니다.
+        kwargs["max_tokens"] = max(max_tokens * 4, 8192)
     else:
         kwargs["temperature"] = temperature
         kwargs["max_tokens"] = max_tokens

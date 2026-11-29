@@ -5,9 +5,13 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 import contextvars
 import json
+import logging
+import re
 from typing import Any, Callable, Optional
 
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
 
 from backend.agents.analysis.prompts import ANALYSIS_STRUCTURED_PROMPT
 from backend.graph.config import config
@@ -51,12 +55,19 @@ class _AnalysisLLMOutput(BaseModel):
     """LLM이 생성할 핵심 분석 필드만 담은 경량 스키마 (keyframes 등 정적 메타 에코 제거)."""
 
     transcript_summary: str = Field(..., description="전체 발화 핵심 2~3문장 요약")
+    clean_script_lines: list[str] = Field(
+        default_factory=list,
+        description=(
+            "원본 영상 화자가 실제로 말한 대사를 한 문장(자연스러운 호흡)씩 끊어 정리한 목록. "
+            "자동자막의 중간 끊김을 이어주고 화면 자막으로 확인된 명백한 오타만 교정하며, 영상에 없는 대사는 창작 금지."
+        ),
+    )
     target_audience: str = Field(default="", description="타깃 시청자층 1문장")
     tone_and_manner: str = Field(default="", description="톤앤매너 1문장")
     hook_analysis: HookAnalysis
     sections: list[SectionBreakdown] = Field(
         default_factory=list,
-        description="핵심 구간 3~4개로 간결하게 요약",
+        description="00:00부터 종료 시점까지 실제 전개 흐름·항목별로 세분화한 장면 구간 목록 (본론을 뭉뚱그리지 말고 구체적으로 풀어서 설명)",
     )
     editing_patterns: list[str] = Field(default_factory=list, description="핵심 편집 패턴 3~4개")
     trend_relations: list[str] = Field(
@@ -83,6 +94,89 @@ def _load_cached_keyframes(video_id: str) -> list[KeyframeMeta]:
         except Exception:
             continue
     return items
+
+
+def _split_natural_sentences(text: str) -> list[str]:
+    """YouTube 자동자막처럼 문장부호가 없거나 뚝뚝 끊긴 원문을 자연스러운 한국어 한 문장/한 호흡 단위로 분리합니다."""
+    cleaned = re.sub(r"\s+", " ", (text or "")).strip()
+    if not cleaned:
+        return []
+
+    # 1차: 명시적 문장부호 기준 분리
+    parts = [p.strip() for p in re.split(r"(?<=[.!?。！？])\s+", cleaned) if p.strip()]
+    # 문장부호가 거의 없는 긴 덩어리는 한국어 종결/연결 어미 기준으로 자연스럽게 추가 분할
+    lines: list[str] = []
+    clause_re = re.compile(
+        r"(입니다|합니다|됩니다|있어요|없어요|거예요|예요|에요|해요|돼요|봐요|줘요|세요|군요|네요|거든요|잖아요|고요|보이고|있고|되고|는데|는데요|니다|어요|아요|죠|까|다)\s+"
+    )
+    for part in parts:
+        if len(part) <= 48:
+            lines.append(part)
+            continue
+        sub = [s.strip() for s in clause_re.sub(r"\1\n", part).splitlines() if s.strip()]
+        buf = ""
+        for chunk in sub:
+            if not buf:
+                buf = chunk
+            elif len(buf) < 14 and len(buf) + 1 + len(chunk) <= 58:
+                buf = f"{buf} {chunk}"
+            else:
+                lines.append(buf)
+                buf = chunk
+        if buf:
+            lines.append(buf)
+
+    return [line for line in lines if line]
+
+
+def _normalize_sections(
+    sections: list[SectionBreakdown],
+    total_duration_sec: float,
+) -> list[SectionBreakdown]:
+    """구간별 start_sec/end_sec/timecode가 영상 길이를 벗어나거나 역전되지 않도록 정합성을 보정합니다."""
+    if not sections:
+        return []
+
+    dur = max(1.0, float(total_duration_sec or 0.0))
+    ordered = sorted(sections, key=lambda s: (float(s.start_sec), float(s.end_sec)))
+    count = len(ordered)
+    normalized: list[SectionBreakdown] = []
+
+    for idx, sec in enumerate(ordered):
+        raw_start = max(0.0, min(dur, float(sec.start_sec)))
+        raw_end = max(0.0, min(dur, float(sec.end_sec)))
+
+        # 직전 구간 종료보다 앞서는 경우 자연스럽게 이어붙임
+        if idx == 0:
+            start = 0.0 if raw_start <= min(2.0, dur * 0.15) else raw_start
+        else:
+            prev_end = normalized[-1].end_sec
+            start = max(prev_end, raw_start) if raw_start < dur else prev_end
+
+        if idx == count - 1:
+            end = dur
+        else:
+            if raw_end <= start:
+                # 역전되었거나 0초 폭인 경우 남은 길이를 균등 배분
+                remaining_slots = count - idx
+                step = max(1.0, (dur - start) / remaining_slots)
+                end = min(dur, round(start + step, 1))
+            else:
+                end = min(dur, raw_end)
+
+        start = round(min(start, dur), 1)
+        end = round(max(start, min(end, dur)), 1)
+        normalized.append(
+            sec.model_copy(
+                update={
+                    "start_sec": start,
+                    "end_sec": end,
+                    "timecode": f"{format_timestamp(start)} - {format_timestamp(end)}",
+                }
+            )
+        )
+
+    return normalized
 
 
 def _build_fallback_report(
@@ -117,43 +211,51 @@ def _build_fallback_report(
 
     total_sec = max(
         (kf.timestamp_sec for kf in keyframes),
-        default=float(selected_video.get("duration_seconds") or 180),
+        default=float(selected_video.get("duration_seconds") or 60.0),
     )
-    mid_start = min(15.0, total_sec * 0.2)
-    mid_end = max(mid_start + 10.0, total_sec * 0.75)
+    total_sec = max(total_sec, float(selected_video.get("duration_seconds") or 0.0), 3.0)
+    mid_start = round(min(15.0, total_sec * 0.22), 1)
+    mid_end = round(max(mid_start + max(1.0, total_sec * 0.45), total_sec * 0.78), 1)
+    mid_end = round(min(mid_end, max(mid_start + 1.0, total_sec - max(1.0, total_sec * 0.15))), 1)
+    if mid_end >= total_sec:
+        mid_start = round(total_sec * 0.25, 1)
+        mid_end = round(total_sec * 0.75, 1)
 
-    sections = [
-        SectionBreakdown(
-            section_title="오프닝 훅 (초반 시선 고정)",
-            start_sec=0.0,
-            end_sec=round(mid_start, 1),
-            timecode=f"00:00 - {format_timestamp(mid_start)}",
-            narrative_summary="핵심 주제와 시청자가 얻을 결과를 초반에 직접 제시하며 관심을 유도합니다.",
-            editing_style="빠른 컷 전환과 키워드 강조 자막 활용",
-            visual_notes="초반 프레임에서 주제 관련 핵심 피사체/화면을 바로 노출합니다.",
-            keyframe_urls=hook_frames,
-        ),
-        SectionBreakdown(
-            section_title="본론 전개 및 핵심 포인트",
-            start_sec=round(mid_start, 1),
-            end_sec=round(mid_end, 1),
-            timecode=f"{format_timestamp(mid_start)} - {format_timestamp(mid_end)}",
-            narrative_summary="단계별 설명 또는 비교 사례를 중심으로 정보를 구조화해 전달합니다.",
-            editing_style="챕터 구분 자막과 보충 화면(B-roll) 교차 편집",
-            visual_notes="장면 전환 지점마다 핵심 설명 대상이 변경됩니다.",
-            keyframe_urls=[kf.image_url for kf in keyframes if mid_start < kf.timestamp_sec <= mid_end][:4],
-        ),
-        SectionBreakdown(
-            section_title="결론 요약 및 CTA",
-            start_sec=round(mid_end, 1),
-            end_sec=round(total_sec, 1),
-            timecode=f"{format_timestamp(mid_end)} - {format_timestamp(total_sec)}",
-            narrative_summary="핵심 결론을 한 줄로 정리하고 댓글/구독 행동을 유도합니다.",
-            editing_style="요약 카드 자막 및 안정적인 마무리 템포",
-            visual_notes="마무리 정리 화면 구성",
-            keyframe_urls=[kf.image_url for kf in keyframes if kf.timestamp_sec > mid_end][:3],
-        ),
-    ]
+    sections = _normalize_sections(
+        [
+            SectionBreakdown(
+                section_title="오프닝 훅 (초반 시선 고정)",
+                start_sec=0.0,
+                end_sec=mid_start,
+                timecode=f"00:00 - {format_timestamp(mid_start)}",
+                narrative_summary="핵심 주제와 시청자가 얻을 결과를 초반에 직접 제시하며 관심을 유도합니다.",
+                editing_style="빠른 컷 전환과 키워드 강조 자막 활용",
+                visual_notes="초반 프레임에서 주제 관련 핵심 피사체/화면을 바로 노출합니다.",
+                keyframe_urls=hook_frames,
+            ),
+            SectionBreakdown(
+                section_title="본론 전개 및 핵심 포인트",
+                start_sec=mid_start,
+                end_sec=mid_end,
+                timecode=f"{format_timestamp(mid_start)} - {format_timestamp(mid_end)}",
+                narrative_summary="단계별 설명 또는 비교 사례를 중심으로 정보를 구조화해 전달합니다.",
+                editing_style="챕터 구분 자막과 보충 화면(B-roll) 교차 편집",
+                visual_notes="장면 전환 지점마다 핵심 설명 대상이 변경됩니다.",
+                keyframe_urls=[kf.image_url for kf in keyframes if mid_start < kf.timestamp_sec <= mid_end][:4],
+            ),
+            SectionBreakdown(
+                section_title="결론 요약 및 CTA",
+                start_sec=mid_end,
+                end_sec=round(total_sec, 1),
+                timecode=f"{format_timestamp(mid_end)} - {format_timestamp(total_sec)}",
+                narrative_summary="핵심 결론을 한 줄로 정리하고 댓글/구독 행동을 유도합니다.",
+                editing_style="요약 카드 자막 및 안정적인 마무리 템포",
+                visual_notes="마무리 정리 화면 구성",
+                keyframe_urls=[kf.image_url for kf in keyframes if kf.timestamp_sec > mid_end][:3],
+            ),
+        ],
+        total_duration_sec=total_sec,
+    )
 
     comments = (comments_res or {}).get("comments", []) if (comments_res and comments_res.get("ok")) else []
     if comments:
@@ -199,6 +301,7 @@ def _build_fallback_report(
         transcript_source=t_source,  # type: ignore[arg-type]
         transcript_summary=transcript_summary,
         transcript_text=str((transcript_res or {}).get("full_text", "")),
+        clean_script_lines=_split_natural_sentences(str((transcript_res or {}).get("full_text", ""))),
         transcript_segments=[
             TranscriptSegment(
                 start_sec=float(item.get("start", 0.0)),
@@ -423,132 +526,155 @@ def run_analysis_agent(
         on_progress(44, "Analysis Agent: 멀티모달 분석 리포트를 구조화 중입니다...")
 
     if config.has_openai_key:
-        try:
-            from langchain_core.messages import HumanMessage, SystemMessage
-            from langchain_openai import ChatOpenAI
-            from backend.graph.config import build_chat_openai_kwargs
+        from langchain_core.messages import HumanMessage, SystemMessage
+        from langchain_openai import ChatOpenAI
+        from backend.graph.config import build_chat_openai_kwargs
 
-            structured_llm = ChatOpenAI(
-                **build_chat_openai_kwargs(
-                    config.pro_llm_model,
-                    api_key=config.openai_api_key,
-                    temperature=0.1,
-                    max_tokens=1600,
+        raw_comments = comments_res.get("comments", []) if comments_res.get("ok") else []
+        top_30_comments = sorted(
+            raw_comments,
+            key=lambda c: int(c.get("like_count", 0)),
+            reverse=True,
+        )[:30]
+        compact_comments = [
+            {"likes": int(c.get("like_count", 0)), "text": str(c.get("text", ""))[:160]}
+            for c in top_30_comments
+        ]
+        full_duration_sec = max(
+            max((kf.timestamp_sec for kf in keyframes), default=0.0),
+            float(selected_video.get("duration_seconds") or 0.0),
+        )
+        raw_full_text = str((transcript_res or {}).get("full_text", "")).strip()
+        payload = {
+            "video_title": video_title,
+            "channel_name": channel_name,
+            "category": category,
+            "user_topic": user_topic or "미지정",
+            "total_duration_sec": round(full_duration_sec, 1),
+            "total_duration_label": format_timestamp(full_duration_sec),
+            "trend_keywords": selected_video.get("trend_keywords", []),
+            "recommend_reason": selected_video.get("reason", ""),
+            "transcript_segments_full_timeline": (
+                transcript_res.get("segments", []) if transcript_res.get("ok") else []
+            ),
+            "transcript_full_text": raw_full_text[:6000],
+            "top_comments": compact_comments,
+            # 처음(0%)부터 끝(100%)까지 추출된 전체 키프레임을 모두 전달
+            "available_keyframes": [
+                {"ts": kf.timestamp_label, "sec": kf.timestamp_sec, "url": kf.image_url}
+                for kf in keyframes
+            ],
+            "vlm_visual_analyses": [
+                {
+                    "segment": r.get("segment_label"),
+                    "frame_urls": r.get("analyzed_frame_urls", []),
+                    "analysis": r.get("visual_analysis", ""),
+                }
+                for r in vlm_results
+            ],
+        }
+
+        section_guide = (
+            "6~8개" if full_duration_sec >= 480 else ("5~7개" if full_duration_sec >= 120 else "4~6개")
+        )
+        human_prompt = (
+            f"영상 전체 길이(00:00 ~ {format_timestamp(full_duration_sec)}, 총 {round(full_duration_sec, 1)}초)를 끝까지 반영해 "
+            "정확하고 구체적인 한국어 분석 리포트를 생성하세요.\n\n"
+            "[1. 장면 구성요소(sections) 작성 필수 규칙]\n"
+            f"- 00:00부터 종료 시점({format_timestamp(full_duration_sec)})까지 영상 전체를 빠짐없이 커버하도록 {section_guide}로 세분화하세요.\n"
+            "- 모든 구간의 `start_sec`와 `end_sec`는 반드시 0 이상, 전체 길이 이하이며 시간순으로 연속되어야 합니다(역전·초과 절대 금지).\n"
+            "- '본론 전개'를 추상적으로 한 덩어리로 뭉뚱그리지 말고, 영상에서 소개하는 각 제품·포인트·시연 단계마다 별도 구간으로 나눠 풀어서 설명하세요.\n"
+            "- 각 구간의 `narrative_summary`는 이 구간에서 화자가 구체적으로 무엇을 어떻게 설명·시연하는지 2~3문장으로 자세히 풀어서 작성하세요.\n"
+            "- 각 구간의 `visual_notes`에는 카메라 구도, 화면 속 행동, 강조 자막/그래픽을 구체적으로 적으세요.\n\n"
+            "[2. 대본 전문(clean_script_lines) 작성 필수 규칙]\n"
+            "- 제공된 원본 자막(`transcript_full_text`, `transcript_segments_full_timeline`)을 바탕으로, "
+            "**화자가 실제로 입으로 말한 대사를 한 문장(자연스러운 호흡)씩 끊어 리스트로 정리**하세요.\n"
+            "- YouTube 자동자막이 단어 중간에서 끊어놓은 조각은 문장 단위로 자연스럽게 이어 붙이세요.\n"
+            "- VLM 화면 분석(`vlm_visual_analyses`)에 나오는 실제 화면 자막을 참고해 명백한 음성인식 오타(예: '볼패임'→'볼펜이', '옆광대'→'녹강대', '중안부'→'중앙부', '리프팅 효과'→'리프팅 녹화')는 올바른 표기로 교정하세요.\n"
+            "- 단, 원본 영상에 없는 새로운 대사를 지어내거나 요약하지 말고 화자의 실제 말 흐름을 그대로 살리세요. 자막 원문이 비어 있으면 빈 리스트 `[]`를 반환하세요.\n\n"
+            "[3. 시청자 반응(audience_reaction_summary)]\n"
+            f"- 제공된 좋아요 상위 {len(compact_comments)}개 댓글(`top_comments`)을 종합해 주요 긍정/공감 반응, 인상 깊은 포인트, 질문·아쉬움을 3~4문장으로 요약하세요.\n\n"
+            f"{json.dumps(payload, ensure_ascii=False)}"
+        )
+
+        candidate_models = [config.pro_llm_model]
+        for fallback_m in (config.llm_model, "gpt-5.4-mini"):
+            if fallback_m and fallback_m not in candidate_models:
+                candidate_models.append(fallback_m)
+
+        llm_out: Any = None
+        for model_name in candidate_models:
+            try:
+                structured_llm = ChatOpenAI(
+                    **build_chat_openai_kwargs(
+                        model_name,
+                        api_key=config.openai_api_key,
+                        temperature=0.1,
+                        max_tokens=2400,
+                    )
+                ).with_structured_output(_AnalysisLLMOutput)
+                result = structured_llm.invoke(
+                    [
+                        SystemMessage(content=ANALYSIS_STRUCTURED_PROMPT),
+                        HumanMessage(content=human_prompt),
+                    ]
                 )
-            ).with_structured_output(_AnalysisLLMOutput)
+                if isinstance(result, _AnalysisLLMOutput) and result.sections:
+                    llm_out = result
+                    break
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Analysis structured LLM 실패 (model=%s): %s", model_name, exc)
 
-            raw_comments = comments_res.get("comments", []) if comments_res.get("ok") else []
-            top_30_comments = sorted(
-                raw_comments,
-                key=lambda c: int(c.get("like_count", 0)),
-                reverse=True,
-            )[:30]
-            compact_comments = [
-                {"likes": int(c.get("like_count", 0)), "text": str(c.get("text", ""))[:160]}
-                for c in top_30_comments
+        if isinstance(llm_out, _AnalysisLLMOutput):
+            valid_urls = {kf.image_url for kf in keyframes}
+            llm_out.hook_analysis.keyframe_urls = [
+                u for u in llm_out.hook_analysis.keyframe_urls if u in valid_urls
             ]
-            full_duration_sec = (
-                max((kf.timestamp_sec for kf in keyframes), default=0.0)
-                or float(selected_video.get("duration_seconds") or 0.0)
-            )
-            payload = {
-                "video_title": video_title,
-                "channel_name": channel_name,
-                "category": category,
-                "user_topic": user_topic or "미지정",
-                "total_duration_sec": round(full_duration_sec, 1),
-                "total_duration_label": format_timestamp(full_duration_sec),
-                "trend_keywords": selected_video.get("trend_keywords", []),
-                "recommend_reason": selected_video.get("reason", ""),
-                "transcript_segments_full_timeline": (
-                    transcript_res.get("segments", []) if transcript_res.get("ok") else []
-                ),
-                "transcript_preview": (
-                    str(transcript_res.get("transcript_preview", ""))
-                    if transcript_res.get("ok")
-                    else ""
-                ),
-                "top_comments": compact_comments,
-                # 처음(0%)부터 끝(100%)까지 추출된 전체 키프레임을 모두 전달
-                "available_keyframes": [
-                    {"ts": kf.timestamp_label, "sec": kf.timestamp_sec, "url": kf.image_url}
-                    for kf in keyframes
-                ],
-                "vlm_visual_analyses": [
-                    {
-                        "segment": r.get("segment_label"),
-                        "frame_urls": r.get("analyzed_frame_urls", []),
-                        "analysis": r.get("visual_analysis", ""),
-                    }
-                    for r in vlm_results
-                ],
-            }
+            for sec in llm_out.sections:
+                sec.keyframe_urls = [u for u in sec.keyframe_urls if u in valid_urls]
+            normalized_sections = _normalize_sections(llm_out.sections, full_duration_sec)
+            for hint in llm_out.potential_risk_hints:
+                if hint.evidence_frame_url and hint.evidence_frame_url not in valid_urls:
+                    hint.evidence_frame_url = keyframes[0].image_url if keyframes else None
 
-            section_guide = (
-                "6~8개" if full_duration_sec >= 480 else ("4~6개" if full_duration_sec >= 180 else "3~4개")
-            )
-            llm_out = structured_llm.invoke(
-                [
-                    SystemMessage(content=ANALYSIS_STRUCTURED_PROMPT),
-                    HumanMessage(
-                        content=(
-                            f"영상 전체 길이(00:00 ~ {format_timestamp(full_duration_sec)})를 끝까지 반영해 "
-                            "핵심만 정확하게 한국어 분석 리포트를 생성하세요. "
-                            f"구간(sections)은 00:00부터 종료 시점까지 영상 전체가 끊김 없이 커버되도록 {section_guide}로 나누고, "
-                            "각 설명은 1~2문장으로 작성하세요. "
-                            f"특히 `audience_reaction_summary`는 제공된 좋아요 상위 {len(compact_comments)}개 댓글(`top_comments`)을 종합해 "
-                            "주요 긍정/공감 반응, 인상 깊은 포인트, 아쉬움·질문·비판 반응을 구체적으로 3~4문장으로 요약하세요.\n\n"
-                            f"{json.dumps(payload, ensure_ascii=False)}"
-                        )
-                    ),
-                ]
-            )
-            if isinstance(llm_out, _AnalysisLLMOutput):
-                valid_urls = {kf.image_url for kf in keyframes}
-                llm_out.hook_analysis.keyframe_urls = [
-                    u for u in llm_out.hook_analysis.keyframe_urls if u in valid_urls
-                ]
-                for sec in llm_out.sections:
-                    sec.keyframe_urls = [u for u in sec.keyframe_urls if u in valid_urls]
-                for hint in llm_out.potential_risk_hints:
-                    if hint.evidence_frame_url and hint.evidence_frame_url not in valid_urls:
-                        hint.evidence_frame_url = keyframes[0].image_url if keyframes else None
+            clean_lines = [line.strip() for line in (llm_out.clean_script_lines or []) if line and line.strip()]
+            if not clean_lines and raw_full_text:
+                clean_lines = _split_natural_sentences(raw_full_text)
 
-                return AnalysisReport(
-                    video_id=video_id,
-                    video_url=video_url,
-                    video_title=video_title,
-                    channel_name=channel_name,
-                    view_count=resolved_stats.get("view_count"),
-                    like_count=resolved_stats.get("like_count"),
-                    comment_count=resolved_stats.get("comment_count"),
-                    analyzed_comment_count=len(compact_comments),
-                    transcript_source=transcript_source,  # type: ignore[arg-type]
-                    transcript_summary=llm_out.transcript_summary,
-                    transcript_text=str((transcript_res or {}).get("full_text", "")),
-                    transcript_segments=[
-                        TranscriptSegment(
-                            start_sec=float(item.get("start", 0.0)),
-                            timecode=str(item.get("time", format_timestamp(float(item.get("start", 0.0))))),
-                            text=str(item.get("text", "")),
-                        )
-                        for item in (transcript_res or {}).get("segments", [])
-                        if str(item.get("text", "")).strip()
-                    ],
-                    target_audience=llm_out.target_audience,
-                    tone_and_manner=llm_out.tone_and_manner,
-                    hook_analysis=llm_out.hook_analysis,
-                    sections=llm_out.sections,
-                    editing_patterns=llm_out.editing_patterns,
-                    trend_relations=llm_out.trend_relations,
-                    success_factors=llm_out.success_factors,
-                    audience_reaction_summary=llm_out.audience_reaction_summary,
-                    potential_risk_hints=llm_out.potential_risk_hints,
-                    keyframes=keyframes,
-                    vlm_calls_used=min(vlm_calls, config.max_vlm_calls),
-                )
-        except Exception:
-            pass
+            return AnalysisReport(
+                video_id=video_id,
+                video_url=video_url,
+                video_title=video_title,
+                channel_name=channel_name,
+                view_count=resolved_stats.get("view_count"),
+                like_count=resolved_stats.get("like_count"),
+                comment_count=resolved_stats.get("comment_count"),
+                analyzed_comment_count=len(compact_comments),
+                transcript_source=transcript_source,  # type: ignore[arg-type]
+                transcript_summary=llm_out.transcript_summary,
+                transcript_text=raw_full_text,
+                clean_script_lines=clean_lines,
+                transcript_segments=[
+                    TranscriptSegment(
+                        start_sec=float(item.get("start", 0.0)),
+                        timecode=str(item.get("time", format_timestamp(float(item.get("start", 0.0))))),
+                        text=str(item.get("text", "")),
+                    )
+                    for item in (transcript_res or {}).get("segments", [])
+                    if str(item.get("text", "")).strip()
+                ],
+                target_audience=llm_out.target_audience,
+                tone_and_manner=llm_out.tone_and_manner,
+                hook_analysis=llm_out.hook_analysis,
+                sections=normalized_sections,
+                editing_patterns=llm_out.editing_patterns,
+                trend_relations=llm_out.trend_relations,
+                success_factors=llm_out.success_factors,
+                audience_reaction_summary=llm_out.audience_reaction_summary,
+                potential_risk_hints=llm_out.potential_risk_hints,
+                keyframes=keyframes,
+                vlm_calls_used=min(vlm_calls, config.max_vlm_calls),
+            )
 
     visual_notes = "\n".join(str(r.get("visual_analysis", "")) for r in vlm_results)
     return _build_fallback_report(

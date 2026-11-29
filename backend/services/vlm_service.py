@@ -96,9 +96,9 @@ def analyze_keyframes_with_vlm(
                     "messages": [{"role": "user", "content": content_blocks}],
                 }
                 if uses_max_completion_tokens(model_name):
-                    req_kwargs["max_completion_tokens"] = 1200 if is_reasoning_family_model(model_name) else 450
+                    req_kwargs["max_completion_tokens"] = 2800 if is_reasoning_family_model(model_name) else 600
                 else:
-                    req_kwargs["max_tokens"] = 350
+                    req_kwargs["max_tokens"] = 450
                 if not is_reasoning_family_model(model_name):
                     req_kwargs["temperature"] = 0.2
                 response = client.chat.completions.create(**req_kwargs)
