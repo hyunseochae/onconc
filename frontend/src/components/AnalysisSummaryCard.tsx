@@ -116,7 +116,11 @@ export function AnalysisSummaryCard({
       <div className="source-storyboard">{scenes.map((scene) => {
         const sourceStart = scene.sourceSec;
         const sourceEnd = scene.sourceEndSec;
-        return <article className="source-storyboard-row" key={`scene-${scene.index}-${appliedLength}`}>
+        const isVertical =
+          scene.keyframe?.width && scene.keyframe?.height
+            ? scene.keyframe.height > scene.keyframe.width
+            : effectiveFormat === "shorts";
+        return <article className={`source-storyboard-row ${isVertical ? "is-shorts" : "is-longform"}`} key={`scene-${scene.index}-${appliedLength}`}>
           <div className="source-storyboard-image">{scene.keyframe ? <img src={resolveMediaUrl(scene.keyframe.image_url) || ""} alt={`원본 영상 ${scene.keyframe.timestamp_label} 장면`} /> : <div className="empty-frame">키프레임 없음</div>}<span>원본 {scene.keyframe?.timestamp_label || clock(scene.sourceSec)}</span></div>
           <div className="source-storyboard-copy"><div className="source-storyboard-title"><strong>{String(scene.index + 1).padStart(2, "0")}</strong><h4>{scene.sceneTitle}</h4><span>{levelTime(scene.outputStart, appliedLength)}–{levelTime(scene.outputEnd, appliedLength)}</span></div><div className="source-storyboard-columns"><div><b>원본 분석</b><p>{scene.originalAnalysis}</p></div><div><b>새 영상 촬영안 · 참고</b><p>{scene.filmingIdea}</p></div><div><b>나레이션</b><p>{scene.narration}</p></div><div><b>화면 자막</b><p>{scene.caption}</p></div></div><small className="source-time-range">원본 근거 구간: {clock(sourceStart)}–{clock(sourceEnd)} · 장면 설명과 나레이션은 분석한 영상에서 가져왔고, 촬영안은 참고 제안입니다.</small></div>
         </article>;
