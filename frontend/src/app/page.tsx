@@ -239,16 +239,22 @@ export default function HomePage() {
           const active = currentStep === step.id;
           const available = isStepAvailable(step.id);
           const completed = isStepCompleted(step.id);
+          const skipped =
+            step.id === "trends" &&
+            !totalTrends &&
+            !loadingTrends &&
+            Boolean(recommendation || recommending || analysisReport || status);
           return (
             <button
               key={step.id}
               type="button"
-              className={`wizard-step ${active ? "active" : ""} ${completed ? "completed" : ""}`}
+              className={`wizard-step ${active ? "active" : ""} ${completed ? "completed" : ""} ${skipped ? "skipped" : ""}`}
               disabled={!available}
               onClick={() => available && goToStep(step.id)}
             >
-              <span className="wizard-step-num">{completed && !active ? "✓" : step.num}</span>
+              <span className="wizard-step-num">{completed && !active ? "✓" : skipped ? "–" : step.num}</span>
               <span className="wizard-step-label">{step.label}</span>
+              {skipped && <span className="wizard-step-skip">건너뜀</span>}
             </button>
           );
         })}

@@ -73,17 +73,20 @@ export function InputForm({
   onSubmit,
 }: InputFormProps) {
   const showGenderFilter = supportsGenderFilter(category);
+  const hasCategory = Boolean(category.trim());
+  const hasFormat = Boolean(videoFormat);
+  const isReady = hasCategory && hasFormat;
+  const hasSpecificIntent = Boolean(userTopic.trim() || benchmarkCreator.trim());
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!category.trim()) return;
+  const triggerRecommend = () => {
+    if (!isReady || !videoFormat) return;
     const effectiveCategory = applyGenderToCategory(category, targetGender);
     const trimmedTopic = userTopic.trim() || null;
     const useTrendQuery =
       Boolean(selectedSearchQuery) && Boolean(trimmedTopic) && trimmedTopic === externalTopic;
     onSubmit({
       category: effectiveCategory,
-      video_format: videoFormat || "all",
+      video_format: videoFormat,
       benchmark_creator: benchmarkCreator.trim() || null,
       user_topic: trimmedTopic,
       selected_trend: selectedTrend || null,
@@ -93,16 +96,34 @@ export function InputForm({
   };
 
   const handleDiscoverTrends = () => {
-    if (!category.trim()) return;
+    if (!isReady || !videoFormat) return;
     const effectiveCategory = applyGenderToCategory(category, targetGender);
     onDiscoverTrends({
       category: effectiveCategory,
-      video_format: videoFormat || "all",
+      video_format: videoFormat,
       benchmark_creator: benchmarkCreator.trim() || null,
       user_topic: userTopic.trim() || null,
       max_trends: 4,
     });
   };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!isReady) return;
+    if (hasSpecificIntent) {
+      triggerRecommend();
+    } else {
+      handleDiscoverTrends();
+    }
+  };
+
+  const missingGuide = !hasFormat && !hasCategory
+    ? "제작 포맷(Short-form / Long-form)과 콘텐츠 카테고리를 먼저 선택해 주세요."
+    : !hasFormat
+      ? "제작 포맷(Short-form 또는 Long-form)을 먼저 선택해 주세요."
+      : !hasCategory
+        ? "콘텐츠 카테고리를 선택하거나 입력해 주세요."
+        : null;
 
   return (
     <section className="card">
@@ -115,9 +136,12 @@ export function InputForm({
         </div>
       </div>
 
-      {/* 콘텐츠 포맷 선택 (숏츠 vs 롱폼) */}
+      {/* 콘텐츠 포맷 선택 (필수) */}
       <div className="format-bar">
-        <span className="input-bar-label">제작 포맷</span>
+        <div className="format-label-wrap">
+          <span className="input-bar-label">제작 포맷</span>
+          <span className="field-tag required">필수</span>
+        </div>
         <div className="format-toggle" role="group" aria-label="제작 포맷 선택">
           <button
             type="button"
@@ -243,24 +267,80 @@ export function InputForm({
           </div>
         </div>
 
-        <div className="form-actions">
+        {/* 입력 상태 연동 미니 파이프라인 흐름도 */}
+        <div className="pipeline-guide" aria-live="polite">
+          <div className="pipeline-guide-header">
+            <span className="badge badge-safe">
+              {hasSpecificIntent ? "추천 경로 · 바로 영상 탐색" : "추천 경로 · 트렌드 주제부터 탐색"}
+            </span>
+            <p className="pipeline-guide-desc">
+              {hasSpecificIntent ? (
+                <>
+                  주제·크리에이터가 입력되어 <strong>YouTube Trend Agent</strong>로 바로 레퍼런스 영상을 찾을 수 있어요.
+                </>
+              ) : (
+                <>
+                  주제가 비어 있어 <strong>Total Trend Agent</strong>로 지금 뜨는 주제부터 추천받는 흐름을 추천해요.
+                </>
+              )}
+            </p>
+          </div>
+          <div className="pipeline-flow" aria-label="추천 실행 흐름">
+            <span className="pipeline-node done">1. 기획 설정</span>
+            <span className="pipeline-arrow">→</span>
+            <span className={`pipeline-node ${hasSpecificIntent ? "skipped" : "highlight"}`}>
+              2. Total Trend {hasSpecificIntent ? "(건너뛰기)" : "(주제 탐색)"}
+            </span>
+            <span className="pipeline-arrow">→</span>
+            <span className={`pipeline-node ${hasSpecificIntent ? "highlight" : ""}`}>
+              3. YouTube Trend (영상 선별)
+            </span>
+            <span className="pipeline-arrow">→</span>
+            <span className="pipeline-node">4. 분석 · 리포트</span>
+          </div>
+        </div>
+
+        {missingGuide && (
+          <p className="required-inline-hint" role="status">
+            {missingGuide}
+          </p>
+        )}
+
+        <div className="smart-actions">
           <button
             type="button"
-            className="btn btn-secondary"
-            disabled={loadingTrends || !category.trim()}
+            className={`smart-action-btn ${!hasSpecificIntent ? "recommended" : ""}`}
+            disabled={loadingTrends || !isReady}
             onClick={handleDiscoverTrends}
           >
-            {loadingTrends ? "전체 트렌드 탐색 중..." : "Total Trend Agent로 트렌드 찾기"}
+            <div className="smart-action-top">
+              <strong>
+                {loadingTrends ? "전체 트렌드 탐색 중..." : "지금 뜨는 주제부터 찾기"}
+              </strong>
+              {!hasSpecificIntent && <span className="smart-action-badge">추천</span>}
+            </div>
+            <span className="smart-action-sub">
+              Total Trend Agent · 뉴스·트렌드 기반 주제 4개 제안 (2→3→4단계)
+            </span>
           </button>
 
           <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={loadingRecommend || !category.trim()}
+            type="button"
+            className={`smart-action-btn ${hasSpecificIntent ? "recommended" : ""}`}
+            disabled={loadingRecommend || !isReady}
+            onClick={triggerRecommend}
           >
-            {loadingRecommend
-              ? "유튜브 벤치마킹 영상 탐색 중..."
-              : "YouTube Trend Agent로 영상 추천받기"}
+            <div className="smart-action-top">
+              <strong>
+                {loadingRecommend
+                  ? "유튜브 벤치마킹 영상 탐색 중..."
+                  : "벤치마킹 유튜브 영상 바로 찾기"}
+              </strong>
+              {hasSpecificIntent && <span className="smart-action-badge">추천</span>}
+            </div>
+            <span className="smart-action-sub">
+              YouTube Trend Agent · 고성과 레퍼런스 영상 바로 선별 (3→4단계)
+            </span>
           </button>
         </div>
       </form>
