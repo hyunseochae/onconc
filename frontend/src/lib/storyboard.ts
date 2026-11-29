@@ -107,6 +107,39 @@ function chooseUniqueKeyframes(
   return chosen;
 }
 
+function assignCleanScriptLinesPerScene(cleanLines: string[], sceneCount: number): string[] {
+  const n = Math.max(1, sceneCount);
+  const m = cleanLines.length;
+  if (!m) return Array.from({ length: n }, () => "");
+
+  if (m >= n) {
+    return Array.from({ length: n }, (_, i) => {
+      const start = Math.floor((i * m) / n);
+      const end = Math.max(start + 1, Math.floor(((i + 1) * m) / n));
+      // 한 장면당 최대 3문장까지만 묶어 가독성 유지 (마지막 장면은 끝 문장 포함)
+      const slice = i === n - 1 ? cleanLines.slice(Math.max(start, end - 3), end) : cleanLines.slice(start, Math.min(end, start + 3));
+      return cleanText(slice.join(" "));
+    });
+  }
+
+  // 교정 문장 수(m)가 장면 수(n)보다 적은 경우: 첫·끝 장면을 포함해 균등하게 1:1 배정해 문장 중복 방지
+  const results = Array.from({ length: n }, () => "");
+  if (m === 1) {
+    results[0] = cleanLines[0];
+    return results;
+  }
+
+  let prevSlot = -1;
+  for (let lineIdx = 0; lineIdx < m; lineIdx += 1) {
+    const ideal = Math.round((lineIdx * (n - 1)) / (m - 1));
+    const maxAllowed = n - (m - lineIdx);
+    const slot = Math.min(maxAllowed, Math.max(prevSlot + 1, ideal));
+    results[slot] = cleanLines[lineIdx];
+    prevSlot = slot;
+  }
+  return results;
+}
+
 function assignTranscriptPerScene(
   sortedSegments: TranscriptSegment[],
   windows: Array<{ start: number; end: number; mid: number }>,
@@ -442,7 +475,10 @@ export function buildStoryboardScenes({
   });
 
   const assignedFrames = chooseUniqueKeyframes(sortedFrames, windows, effectiveDuration);
-  const assignedUtterances = assignTranscriptPerScene(sortedSegments, windows);
+  const cleanLines = (report.clean_script_lines || []).map((line) => cleanText(line)).filter(Boolean);
+  const assignedUtterances = cleanLines.length
+    ? assignCleanScriptLinesPerScene(cleanLines, n)
+    : assignTranscriptPerScene(sortedSegments, windows);
   const matchedSections = windows.map((win) => matchSectionForWindow(report.sections, win));
 
   // 같은 SectionBreakdown에 매핑된 장면들의 그룹 크기 및 순번 계산
@@ -491,7 +527,9 @@ export function buildStoryboardScenes({
       ? utterance
       : index === n - 1
         ? "[시각 마무리 구간] 대사 대신 핵심 결과 화면과 자막·BGM으로 여운을 남기는 엔딩 구간입니다."
-        : "[무대사·연출 구간] 별도 나레이션 없이 화면 전환과 자막으로 내용을 전달하는 구간입니다.";
+        : section?.narrative_summary
+          ? `[시각 시연 · 전환 구간] ${cleanText(section.narrative_summary)}`
+          : "[무대사·연출 구간] 별도 나레이션 없이 화면 전환과 자막으로 내용을 전달하는 구간입니다.";
     const caption = buildCaption({
       utterance,
       sceneTitle,
