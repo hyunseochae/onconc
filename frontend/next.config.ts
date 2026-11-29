@@ -7,6 +7,9 @@ const backendBaseUrl = (
 ).replace("localhost", "127.0.0.1");
 
 const nextConfig: NextConfig = {
+  experimental: {
+    proxyTimeout: 120_000,
+  },
   async rewrites() {
     return [
       {

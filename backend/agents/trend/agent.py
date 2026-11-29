@@ -406,23 +406,25 @@ def _rank_and_filter_with_llm(
                 api_key=config.openai_api_key,
                 temperature=0.1,
                 max_tokens=1300,
-            )
+            ),
+            timeout=50,
+            max_retries=1,
         ).with_structured_output(_VideoRelevanceBatch)
 
-        # LLM에 넘길 15개 후보도 한 채널이 도배되지 않도록 사전 다양화 (최대 2개/채널 우선)
+        # LLM에 넘길 후보도 한 채널이 도배되지 않도록 사전 다양화 (최대 1개/채널 우선)
         pre_diverse = (
-            raw_videos[:15]
+            raw_videos[:12]
             if mode == "creator"
             else _select_diverse_by_channel(
                 raw_videos,
-                max_results=15,
+                max_results=12,
                 get_channel_key=lambda v: v.get("channel_id") or v.get("channel_name"),
                 allow_duplicates=False,
             )
         )
         target_gender = _extract_target_gender(category, user_topic)
-        # 성별 타겟이 지정된 경우 썸네일 이미지(detail="low")를 함께 넘겨 출연자/착장 성별을 시각적으로 교차 검증
-        eval_pool = pre_diverse[:12] if target_gender else pre_diverse
+        # 성별 타겟이 지정된 경우 상위 8개 후보의 썸네일 이미지(detail="low")를 함께 넘겨 빠르게 시각 검증
+        eval_pool = pre_diverse[:8] if target_gender else pre_diverse
         compact_videos = [
             {
                 "video_id": v["video_id"],
@@ -477,7 +479,9 @@ def _rank_and_filter_with_llm(
                         api_key=config.openai_api_key,
                         temperature=0.1,
                         max_tokens=1500,
-                    )
+                    ),
+                    timeout=50,
+                    max_retries=1,
                 ).with_structured_output(_VideoRelevanceBatch)
                 batch = vlm_ranker.invoke(
                     [
@@ -489,12 +493,31 @@ def _rank_and_filter_with_llm(
                 batch = None
 
         if not isinstance(batch, _VideoRelevanceBatch):
-            batch = llm.invoke(
-                [
-                    SystemMessage(content=TREND_SYSTEM_PROMPT),
-                    HumanMessage(content=user_prompt),
-                ]
-            )
+            try:
+                batch = llm.invoke(
+                    [
+                        SystemMessage(content=TREND_SYSTEM_PROMPT),
+                        HumanMessage(content=user_prompt),
+                    ]
+                )
+            except Exception:
+                # 상위 추론 모델 지연/실패 시 빠른 모델로 1회 재시도
+                fallback_llm = ChatOpenAI(
+                    **build_chat_openai_kwargs(
+                        "gpt-5.4-mini",
+                        api_key=config.openai_api_key,
+                        temperature=0.1,
+                        max_tokens=1300,
+                    ),
+                    timeout=35,
+                    max_retries=1,
+                ).with_structured_output(_VideoRelevanceBatch)
+                batch = fallback_llm.invoke(
+                    [
+                        SystemMessage(content=TREND_SYSTEM_PROMPT),
+                        HumanMessage(content=user_prompt),
+                    ]
+                )
         if not isinstance(batch, _VideoRelevanceBatch):
             return None
 
