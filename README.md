@@ -207,3 +207,35 @@ docker compose up -d --build
   2. `ONCONC_LLM_MODEL`, `ONCONC_PRO_LLM_MODEL`, `ONCONC_VLM_MODEL`, `ONCONC_SHOOTING_SCRIPT_MODEL`을 모두 **`gpt-6-luna`**로 통일하고, `vlm_service.py`와 모든 에이전트(`total_trend`, `trend`, `analysis`, `risk`, `script`, `titles`)에 호환 헬퍼를 적용합니다.
 - **해결:** `backend/graph/config.py`, `backend/services/vlm_service.py`, `backend/agents/{total_trend,trend,analysis,risk,script}/{agent,titles}.py`, `.env.example`을 수정해 `gpt-6-luna` 텍스트(1.35s)·VLM(1.33s) 실측 및 `pytest` **28/28 통과**, 우분투 서버 `onconc-backend-1` 재빌드·헬스체크(`gpt-6-luna` 로드 확인)까지 완료했습니다.
 
+### 15. 대본 초안 타임라인 역전(`00:12 - 00:08`), 본론 축약 및 자동자막 조각·오타 노출
+- **원인:**
+  1. 추론 모델(`gpt-6-luna`)은 `max_completion_tokens` 안에 내부 추론 토큰이 포함되어 기존 `2400` 상한이 부족했고, JSON 잘림 예외가 `except Exception: pass`로 삼켜지며 `_build_fallback_report`로 떨어졌습니다.
+  2. `_build_fallback_report`의 `mid_end = max(mid_start + 10.0, ...)` 계산이 9초 쇼츠(`UsmbPsg_LkA`)에서 영상 길이를 초과해 `00:02 - 00:12`, `00:12 - 00:08` 역전 타임라인을 만들었습니다.
+  3. `ScriptResultPanel.tsx`가 장면 구성요소에서 `visual_notes`만 노출해 `narrative_summary`(본론 전개 풀이)가 빠졌고, 대본 전문은 YouTube 자동자막의 1.6초 단위 중간 끊김 조각과 음성인식 오타(`볼펜이`, `녹강대`)를 그대로 출력했습니다.
+- **해결 방안:**
+  1. `build_chat_openai_kwargs()`에서 추론 모델 출력 버퍼를 `8192+`(VLM `2800`)로 확장하고, 실패 시 경고 로그 및 `gpt-5.4-mini` 자동 재시도를 추가합니다.
+  2. `_normalize_sections()`로 모든 구간의 `start_sec / end_sec / timecode`를 `[0, total_duration_sec]` 범위 내 단조 증가로 보정하고, 본론을 항목·포인트별 **4~8개 구간**으로 풀어서 설명하도록 프롬프트를 강화합니다.
+  3. `AnalysisReport`에 `clean_script_lines` 필드를 신설해 화자 대사를 **한 문장(자연스러운 호흡)씩** 정리하고, VLM이 키프레임 화면 자막에서 확인한 근거로 명백한 자동자막 오타(`볼펜이`→`볼패임`, `녹강대`→`옆광대`)를 교정(창작 금지)합니다.
+- **해결:** `backend/graph/config.py`, `backend/services/vlm_service.py`, `backend/schemas/analysis.py`, `backend/agents/analysis/agent.py`, `backend/tests/test_analysis_normalization.py`, `frontend/src/{types/api.ts,components/ScriptResultPanel.tsx,app/globals.css}`를 수정해 `UsmbPsg_LkA` 라이브 검증(6개 연속 구간 `00:00~00:09` + 교정 대본 5문장) 및 `pytest` **31/31 통과**를 확인했습니다.
+
+### 16. 분량별 요약 스토리보드에 미교정 자동자막 오타(`녹강대`) 잔존
+- **원인:** `대본 초안`은 교정된 `clean_script_lines`를 사용하도록 바꿨지만, `최종 리포트`의 스토리보드 빌더(`frontend/src/lib/storyboard.ts`)는 여전히 교정 전 `transcript_segments`를 참조하고 있었습니다.
+- **해결 방안:** `assignCleanScriptLinesPerScene()`을 추가해 `clean_script_lines`가 존재할 때 이를 우선적으로 장면 수에 맞춰 비겹침 배정(문장 수가 장면 수보다 적으면 첫·끝 장면 포함 균등 1:1 배정 + 중간 전환 컷은 시각 시연 안내로 보완)합니다.
+- **해결:** `frontend/src/lib/storyboard.ts`를 수정·검증해 스토리보드 나레이션·화면 자막 및 촬영 대본 PDF까지 교정된 문장(`옆광대`, `볼패임`)으로 통일했습니다.
+
+### 17. 제작 포맷 필수화, 에이전트 경로 시각화 및 숏츠(9:16)·롱폼(16:9) 스토리보드 비율 분리
+- **원인:**
+  1. `제작 포맷`이 선택 사항으로 남아 있었고, `Total Trend Agent`와 `YouTube Trend Agent` 버튼이 나란히 놓여 있어 첫 사용자가 두 에이전트의 역할과 파이프라인 차이를 직관적으로 구분하기 어려웠습니다.
+  2. 스토리보드 이미지 영역이 포맷과 무관하게 `object-fit: cover` 고정 비율로 렌더링되어 세로 숏츠의 인물·자막 상하가 잘리거나 롱폼 가로 비율이 부자연스러웠습니다.
+- **해결 방안:**
+  1. `제작 포맷(Short-form / Long-form)`을 필수 선택으로 강제하고, 주제·크리에이터 입력 여부에 따라 추천 버튼과 **미니 파이프라인 흐름도**(`2→3→4단계` vs `3→4단계 · 2단계 건너뜀`)가 동적으로 전환되는 스마트 액션 UI를 도입합니다.
+  2. 키프레임 실제 해상도(`height > width`)와 선택 포맷에 따라 숏츠는 **`9:16` 세로 프레임**, 롱폼은 **`16:9` 가로 프레임** + `object-fit: contain`으로 잘림 없이 표시합니다.
+- **해결:** `frontend/src/components/{InputForm,AnalysisSummaryCard,DetailedReportPanel}.tsx`, `frontend/src/app/{page.tsx,globals.css}`를 수정하고 우분투 서버에 배포·확인했습니다.
+
+### 18. 트렌드 추천 → `유튜브 영상 찾기` 클릭 시 `Internal Server Error (socket hang up)`
+- **원인:** `gpt-6-luna` + 썸네일 멀티모달 성별 검증을 수행하는 `POST /api/recommend`가 간헐적으로 30초를 넘길 때, Next.js `rewrites()` 프록시의 기본 **30초 타임아웃**이 소켓을 먼저 끊어 `ECONNRESET` (`Internal Server Error`)이 발생했습니다.
+- **해결 방안:**
+  1. `/api/recommend`와 `/api/trends`도 `/api/analyze`, `/api/shooting-script/pdf`와 동일하게 **150초 타임아웃 전용 Route Handler**로 전환하고, `next.config.ts`에 `experimental.proxyTimeout: 120_000`을 추가합니다.
+  2. `YouTube Trend Agent`의 썸네일 시각 검증 후보 풀을 상위 8개로 최적화하고, 50초 LLM 타임아웃 + `gpt-5.4-mini` 1회 자동 폴백을 적용합니다.
+- **해결:** `frontend/src/app/api/{recommend,trends}/route.ts`, `frontend/next.config.ts`, `backend/agents/trend/agent.py`를 수정·배포하고 실서버 8000번 포트 `POST /api/recommend` `200 OK` 정상 응답을 라이브 검증했습니다.
+
