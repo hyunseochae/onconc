@@ -25,7 +25,7 @@ from backend.schemas.discovery import RecommendResponse, VideoCandidate
 from backend.services.youtube_api import (
     batch_check_youtube_shorts,
     build_clean_youtube_query,
-    fetch_channel_subscriber_counts,
+    fetch_channel_metadata,
 )
 from backend.tools.discovery_tools import (
     get_creator_videos_tool,
@@ -37,6 +37,8 @@ class _VideoRelevanceItem(BaseModel):
     video_id: str
     relevance_score: int = Field(default=0, ge=0, le=100)
     content_quality_score: int = Field(default=60, ge=0, le=100)
+    originality_score: int = Field(default=70, ge=0, le=100)
+    is_original_creator: bool = True
     is_relevant: bool = False
     reason: str = ""
     trend_keywords: list[str] = Field(default_factory=list)
@@ -143,13 +145,133 @@ def _days_since(published_at: Optional[str]) -> int:
         return 180
 
 
+_REUPLOAD_TTS_CUES = (
+    "출처:", "출처 :", "영상 출처", "원본 출처", "원본 영상",
+    "credit:", "credits:", "cr:", "via tiktok", "via douyin",
+    "틱톡", "tiktok", "도인", "douyin", "레딧", "reddit",
+    "해외반응", "해외 반응", "외국반응", "외국 반응", "국뽕",
+    "퍼온", "불펌", "타입캐스트", "typecast", "클로바더빙", "clova dubbing",
+    "브류", "vrew", "ai 보이스", "ai보이스", "ai 더빙", "ai더빙", "tts",
+)
+_AFFILIATE_FARM_CUES = (
+    "쿠팡 파트너스", "쿠팡파트너스", "이 포스팅은 쿠팡",
+    "수수료를 제공받", "수수료를 지급받",
+    "고정댓글 링크", "고정 댓글 링크", "구매 링크는 고정",
+    "프로필 링크에서 구매", "프로필 링크 확인", "링크는 프로필",
+)
+_CLICKBAIT_AGGREGATOR_CUES = (
+    "충격", "ㄷㄷ", "실화", "경악", "소름",
+    "알고계셨나요", "알고 계셨나요", "모르면 손해", "안 보면 손해",
+    "99%가 모르는", "전 세계가", "외국인들이", "1분 요약", "1분 정리",
+    "레전드 반응", "역대급 반응",
+)
+_AGGREGATOR_CHANNEL_CUES = (
+    "모음", "랭킹", "이슈", "꿀팁", "정보통", "1분",
+    "쇼츠", "shorts", "클립", "clip", "알려드림",
+    "궁금", "팩트", "썰", "스토리", "지식", "상식", "리뷰왕", "추천템",
+)
+
+
+def _assess_clipfarm_risk(
+    video: dict[str, Any],
+    subs: Optional[int],
+    video_count: Optional[int],
+    like_rate: Optional[float],
+) -> tuple[float, list[str]]:
+    """남의 영상 짜깁기·AI TTS 양산형·쿠팡 어필리에이트 팜·공장형 채널 신호를 점수화합니다."""
+    title = str(video.get("title") or "")
+    desc = str(video.get("description") or "")
+    channel = str(video.get("channel_name") or "")
+    duration = video.get("duration_seconds")
+    views = int(video.get("view_count") or 0)
+    comments = video.get("comment_count")
+
+    title_lower = title.lower()
+    blob_lower = f"{title} {desc} {channel}".lower()
+    channel_lower = channel.lower()
+
+    penalty = 0.0
+    flags: list[str] = []
+
+    reupload_hits = [cue for cue in _REUPLOAD_TTS_CUES if cue in blob_lower]
+    if reupload_hits:
+        penalty += min(45.0, 28.0 + (len(reupload_hits) - 1) * 10.0)
+        flags.append(f"재업로드/TTS신호({','.join(reupload_hits[:2])})")
+
+    affiliate_hits = [cue for cue in _AFFILIATE_FARM_CUES if cue in blob_lower]
+    is_short_video = duration is not None and int(duration) <= 185
+    is_small_channel = subs is None or subs < 20_000
+    if affiliate_hits and (is_short_video or is_small_channel):
+        penalty += 28.0
+        flags.append(f"어필리에이트팜({affiliate_hits[0]})")
+
+    clickbait_hits = [cue for cue in _CLICKBAIT_AGGREGATOR_CUES if cue in title_lower]
+    if len(clickbait_hits) >= 2:
+        penalty += 18.0
+        flags.append(f"어그로제목({','.join(clickbait_hits[:2])})")
+    elif len(clickbait_hits) == 1:
+        penalty += 8.0
+        flags.append(f"어그로표현({clickbait_hits[0]})")
+
+    agg_channel_hit = next((cue for cue in _AGGREGATOR_CHANNEL_CUES if cue in channel_lower), None)
+    if agg_channel_hit and ((subs is None or subs < 30_000) or reupload_hits or clickbait_hits):
+        penalty += 14.0
+        flags.append(f"모음/양산채널명({agg_channel_hit})")
+
+    if video_count is not None and subs is not None:
+        if video_count >= 150 and subs < 10_000:
+            penalty += 18.0
+            flags.append(f"공장형업로드(영상{video_count}개/구독{subs})")
+        elif video_count >= 400 and subs < 30_000:
+            penalty += 15.0
+            flags.append(f"대량양산채널(영상{video_count}개/구독{subs})")
+
+    if views >= 50_000 and comments is not None and int(comments) > 0:
+        comment_ratio = int(comments) / float(views)
+        if comment_ratio < 0.0001:
+            penalty += 12.0
+            flags.append("조회수대비초저댓글")
+
+    if like_rate is not None and views >= 10_000 and like_rate < 0.4:
+        penalty += 15.0
+        flags.append("초저좋아요율")
+
+    return round(min(70.0, penalty), 1), flags
+
+
+def _filter_clipfarm_candidates(
+    videos: list[dict[str, Any]],
+    max_results: int,
+    mode: str,
+) -> list[dict[str, Any]]:
+    """trending 모드에서 명백한 클립 짜깁기·TTS·어필리에이트 스팸(penalty >= 28)을 LLM 전달 전에 1차 배제합니다."""
+    if not videos or mode == "creator":
+        return videos
+
+    clean = [v for v in videos if float(v.get("clipfarm_penalty", 0.0)) < 28.0]
+    min_clean = max(max_results, 4)
+    if len(clean) >= min_clean:
+        return clean
+
+    if clean:
+        # 클린 후보가 일부라도 있으면 상위에 배치하고, 부족분만 위험도가 낮은 순으로 보충
+        seen = {v["video_id"] for v in clean}
+        rest = sorted(
+            [v for v in videos if v["video_id"] not in seen],
+            key=lambda x: (float(x.get("clipfarm_penalty", 0.0)), -float(x.get("quant_quality_score", 0.0))),
+        )
+        return clean + rest[: max(max_results * 2, 8) - len(clean)]
+
+    return videos
+
+
 def _enrich_quality_metrics(videos: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """채널 구독자 수를 1회 일괄 조회해 떡상 지수(outlier_ratio), 좋아요율(like_rate), 정량 품질 점수를 계산합니다."""
+    """채널 메타데이터(구독자 수·총 영상 수)를 1회 일괄 조회해 떡상 지수, 좋아요율, 클립팜 리스크, 정량 품질 점수를 계산합니다."""
     if not videos:
         return []
 
     channel_ids = [str(v.get("channel_id") or "") for v in videos if v.get("channel_id")]
-    subs_map = fetch_channel_subscriber_counts(channel_ids) if (channel_ids and config.has_youtube_key) else {}
+    meta_map = fetch_channel_metadata(channel_ids) if (channel_ids and config.has_youtube_key) else {}
 
     enriched: list[dict[str, Any]] = []
     for v in videos:
@@ -158,7 +280,9 @@ def _enrich_quality_metrics(videos: list[dict[str, Any]]) -> list[dict[str, Any]
         likes = item.get("like_count")
         comments = item.get("comment_count")
         cid = item.get("channel_id")
-        subs = subs_map.get(cid) if cid else None
+        ch_meta = meta_map.get(cid, {}) if cid else {}
+        subs = ch_meta.get("subscriber_count")
+        video_count = ch_meta.get("video_count")
 
         like_rate: Optional[float] = None
         if likes is not None and views > 0:
@@ -171,36 +295,63 @@ def _enrich_quality_metrics(videos: list[dict[str, Any]]) -> list[dict[str, Any]
         days = _days_since(item.get("published_at"))
         views_per_day = views / float(days)
 
-        # 정량 품질 점수 (0~100): 조회수 규모 + 떡상 지수 + 좋아요율 + 일평균 조회수 - 스팸 감점
-        view_score = min(35.0, max(0.0, (math.log10(max(views, 1)) - 2.0) * 8.5))
-        outlier_score = (
-            min(25.0, math.log1p(outlier_ratio) * 11.0)
-            if outlier_ratio is not None
-            else 8.0
-        )
+        # 정량 품질 점수 (0~100): 조회수 규모 + 구독자 규모 보정 떡상 지수 + 참여도 + 속도 + 크리에이터 신뢰도 - 스팸/클립팜 감점
+        view_score = min(32.0, max(0.0, (math.log10(max(views, 1)) - 2.0) * 8.0))
+
+        # 소규모 TTS 클립팜 채널(구독 5천 미만)의 outlier_ratio 착시를 방지하기 위해 구독자 구간별 상한 차등 적용
+        if outlier_ratio is not None:
+            if subs is not None and subs < 5_000:
+                outlier_cap = 10.0
+            elif subs is not None and subs < 15_000:
+                outlier_cap = 18.0
+            else:
+                outlier_cap = 25.0
+            outlier_score = min(outlier_cap, math.log1p(outlier_ratio) * 10.0)
+        else:
+            outlier_score = 7.0
+
         engage_score = (
             min(20.0, like_rate * 4.5)
             if like_rate is not None
             else 6.0
         )
-        velocity_score = min(20.0, max(0.0, math.log10(max(views_per_day, 1.0)) * 4.5))
+        velocity_score = min(16.0, max(0.0, math.log10(max(views_per_day, 1.0)) * 3.8))
 
-        penalty = 0.0
+        # 오리지널 크리에이터 신뢰도 보너스 (안정적 구독자 기반 + 활발한 댓글 소통)
+        creator_bonus = 0.0
+        if subs is not None and subs >= 50_000:
+            creator_bonus += 7.0
+        elif subs is not None and subs >= 10_000:
+            creator_bonus += 4.0
+        if views >= 1_000 and comments is not None and (int(comments) / float(views)) >= 0.0005:
+            creator_bonus += 5.0
+
+        clipfarm_penalty, clipfarm_flags = _assess_clipfarm_risk(
+            video=item,
+            subs=subs,
+            video_count=video_count,
+            like_rate=like_rate,
+        )
+
+        penalty = clipfarm_penalty
         title = str(item.get("title") or "")
         if title.count("#") >= 5:
             penalty += 10.0
         if comments is not None and int(comments) == 0:
             penalty += 8.0
-        if like_rate is not None and views >= 10000 and like_rate < 0.4:
-            # 광고 집행/어그로로 조회수 대비 좋아요율이 극단적으로 낮은 경우 감점
-            penalty += 15.0
 
-        quant_score = max(0.0, min(100.0, view_score + outlier_score + engage_score + velocity_score - penalty))
+        quant_score = max(
+            0.0,
+            min(100.0, view_score + outlier_score + engage_score + velocity_score + creator_bonus - penalty),
+        )
 
         item["channel_subscriber_count"] = subs
+        item["channel_video_count"] = video_count
         item["outlier_ratio"] = outlier_ratio
         item["like_rate"] = like_rate
         item["views_per_day"] = round(views_per_day, 1)
+        item["clipfarm_penalty"] = clipfarm_penalty
+        item["clipfarm_flags"] = clipfarm_flags
         item["quant_quality_score"] = round(quant_score, 1)
         enriched.append(item)
 
@@ -423,8 +574,10 @@ def _rank_and_filter_with_llm(
             )
         )
         target_gender = _extract_target_gender(category, user_topic)
-        # 성별 타겟이 지정된 경우 상위 8개 후보의 썸네일 이미지(detail="low")를 함께 넘겨 빠르게 시각 검증
-        eval_pool = pre_diverse[:8] if target_gender else pre_diverse
+        # trending 모드(또는 성별 타겟 지정 시)에는 상위 8개 후보의 썸네일 이미지(detail="low")를 함께 넘겨
+        # 오리지널 크리에이터 여부(남의 영상 TTS 짜깁기 배제) 및 타겟 성별을 멀티모달 시각 검증
+        use_visual_verify = (mode == "trending") or (target_gender in {"male", "female"})
+        eval_pool = pre_diverse[:8] if use_visual_verify else pre_diverse
         compact_videos = [
             {
                 "video_id": v["video_id"],
@@ -432,12 +585,14 @@ def _rank_and_filter_with_llm(
                 "channel_name": v["channel_name"],
                 "view_count": v.get("view_count"),
                 "subscriber_count": v.get("channel_subscriber_count"),
+                "channel_video_count": v.get("channel_video_count"),
                 "outlier_ratio": v.get("outlier_ratio"),
                 "like_rate_pct": v.get("like_rate"),
                 "comment_count": v.get("comment_count"),
                 "published_at": (v.get("published_at") or "")[:10],
                 "duration_seconds": v.get("duration_seconds"),
-                "description": (v.get("description") or "")[:100],
+                "description": (v.get("description") or "")[:240],
+                "clipfarm_flags": v.get("clipfarm_flags") or [],
             }
             for v in eval_pool
         ]
@@ -453,19 +608,25 @@ def _rank_and_filter_with_llm(
         )
 
         batch: Any = None
-        if target_gender in {"male", "female"}:
-            gender_ko = "남성(남자 출연자·남성복/남성용)" if target_gender == "male" else "여성(여자 출연자·여성복/여성용)"
-            opp_ko = "여성(여자 출연자·여성복)" if target_gender == "male" else "남성(남자 출연자·남성복)"
+        if use_visual_verify:
+            visual_rules = [
+                "[썸네일 시각 검증 필수 지시 — 오리지널 크리에이터 판별]",
+                "1. 아래 각 영상의 썸네일을 직접 보고 **크리에이터 본인이 촬영·출연·시연·제작한 오리지널 영상**인지 판별하세요.",
+                "2. 해외 틱톡/도인/릴스/TV·뉴스/타인 영상을 짜깁기하고 상하단에 검은·노란·빨간 어그로 자막 바('충격', 'ㄷㄷ', '이유', '모르면 손해')를 덮어 TTS로 설명하는 양산형 쇼츠, 정지 이미지 슬라이드쇼, 쿠팡 링크 유도형 스팸 영상은 반드시 `is_original_creator: false`, `originality_score: 20 이하`, `content_quality_score: 25 이하`로 탈락시키세요.",
+            ]
+            if target_gender in {"male", "female"}:
+                gender_ko = "남성(남자 출연자·남성복/남성용)" if target_gender == "male" else "여성(여자 출연자·여성복/여성용)"
+                opp_ko = "여성(여자 출연자·여성복)" if target_gender == "male" else "남성(남자 출연자·남성복)"
+                visual_rules.append(
+                    f"3. [타겟 성별 엄수] 사용자는 **{gender_ko}** 콘텐츠를 원합니다. "
+                    f"제목에 성별 표기가 없더라도 썸네일 속 출연자/착용 모델이 {opp_ko}이면 "
+                    f"반드시 `is_relevant: false`, `relevance_score: 15`로 제외하세요."
+                )
+
             mm_blocks: list[dict[str, Any]] = [
                 {
                     "type": "text",
-                    "text": (
-                        f"{user_prompt}\n\n"
-                        f"[썸네일 시각 검증 필수 지시]\n"
-                        f"사용자는 **{gender_ko}** 콘텐츠를 원합니다. "
-                        f"제목에 성별 표기가 없더라도 아래 각 영상의 썸네일 속 출연자/착용 모델이 {opp_ko}이면 "
-                        f"반드시 `is_relevant: false`, `relevance_score: 15`로 제외하세요."
-                    ),
+                    "text": f"{user_prompt}\n\n" + "\n".join(visual_rules),
                 }
             ]
             for v in eval_pool:
@@ -478,7 +639,7 @@ def _rank_and_filter_with_llm(
                         config.vlm_model,
                         api_key=config.openai_api_key,
                         temperature=0.1,
-                        max_tokens=1500,
+                        max_tokens=1600,
                     ),
                     timeout=50,
                     max_retries=1,
@@ -507,7 +668,7 @@ def _rank_and_filter_with_llm(
                         "gpt-5.4-mini",
                         api_key=config.openai_api_key,
                         temperature=0.1,
-                        max_tokens=1300,
+                        max_tokens=1500,
                     ),
                     timeout=35,
                     max_retries=1,
@@ -529,13 +690,16 @@ def _rank_and_filter_with_llm(
                 continue
             if not item.is_relevant or item.relevance_score < 55:
                 continue
+            if mode == "trending" and (not item.is_original_creator or item.originality_score < 55):
+                continue
 
             quant = float(raw_v.get("quant_quality_score", 50.0))
-            # 최종 퀄리티 점수: 관련도(35%) + LLM 기획/콘텐츠 완성도(20%) + 정량 품질·떡상·참여도(45%)
+            # 최종 퀄리티 점수: 관련도(30%) + 콘텐츠 완성도(20%) + 오리지널리티(20%) + 정량 품질(30%)
             final_score = (
-                item.relevance_score * 0.35
+                item.relevance_score * 0.30
                 + item.content_quality_score * 0.20
-                + quant * 0.45
+                + item.originality_score * 0.20
+                + quant * 0.30
             )
             scored.append((final_score, raw_v, item))
 
@@ -715,6 +879,56 @@ def _search_candidates(
     return ok, filtered
 
 
+def _build_creator_friendly_query(
+    category: str,
+    user_topic: Optional[str],
+    target_gender: Optional[str],
+) -> str:
+    """클립 짜깁기·TTS 양산형 영상 비율을 줄이고 본인 촬영 크리에이터 영상을 끌어오는 보조 검색어를 생성합니다."""
+    base = build_clean_youtube_query(category, user_topic, max_tokens=3)
+    cat = (category or "").strip()
+    if any(k in cat for k in ("요리", "레시피")):
+        suffix = "레시피"
+    elif "먹방" in cat:
+        suffix = "먹방 브이로그"
+    elif "뷰티" in cat:
+        suffix = "추천템 리뷰"
+    elif "패션" in cat:
+        suffix = "코디 하울"
+    elif any(k in cat for k in ("IT", "테크", "가전", "리뷰")):
+        suffix = "솔직 리뷰"
+    elif any(k in cat for k in ("여행", "일상", "브이로그")):
+        suffix = "브이로그"
+    else:
+        suffix = "솔직 후기"
+
+    if suffix.split()[0] in base:
+        query = base
+    else:
+        query = f"{base} {suffix}".strip()
+    return _enforce_gender_query(query, target_gender)
+
+
+def _merge_unique_candidates(
+    primary: list[VideoCandidate],
+    secondary: list[VideoCandidate],
+    max_results: int,
+) -> list[VideoCandidate]:
+    """1차·2차 검색에서 통과한 오리지널 후보들을 video_id 및 채널 중복 없이 병합합니다."""
+    seen_ids = {c.video_id for c in primary}
+    combined = list(primary)
+    for cand in secondary:
+        if cand.video_id not in seen_ids:
+            seen_ids.add(cand.video_id)
+            combined.append(cand)
+    return _select_diverse_by_channel(
+        combined,
+        max_results=max_results,
+        get_channel_key=lambda c: c.channel_name,
+        allow_duplicates=False,
+    )
+
+
 def run_trend_agent(
     category: str,
     benchmark_creator: Optional[str] = None,
@@ -723,7 +937,7 @@ def run_trend_agent(
     search_query: Optional[str] = None,
     video_format: str = "all",
 ) -> RecommendResponse:
-    """1~2단계 YouTube Trend Agent 실행 진입점 (2-트랙 수집 + 품질 컷 + 떡상 지수 + LLM 랭킹)."""
+    """1~2단계 YouTube Trend Agent 실행 진입점 (2-트랙 수집 + 오리지널 필터 + 떡상 지수 + VLM/LLM 랭킹)."""
     mode = "creator" if (benchmark_creator and benchmark_creator.strip()) else "trending"
     normalized_format = video_format if video_format in {"shorts", "longform", "all"} else "all"
 
@@ -758,7 +972,7 @@ def run_trend_agent(
             videos=mocks,
         )
 
-    # 3) 2-트랙 병렬 후보 수집 + 구독자/떡상지수/좋아요율 계산 + 타겟 성별 필터 + 단계적 품질 컷
+    # 3) 2-트랙 병렬 후보 수집 + 구독자/총영상수/클립팜감점 계산 + 타겟 성별 필터 + 1차 클립팜 배제 + 단계적 품질 컷
     target_gender = _extract_target_gender(category, user_topic)
     base_query = (search_query or "").strip() or build_clean_youtube_query(category, user_topic, max_tokens=4)
     primary_query = _enforce_gender_query(base_query, target_gender)
@@ -776,43 +990,69 @@ def run_trend_agent(
     used_query = primary_query
     candidates: list[VideoCandidate] = []
 
-    if raw_videos:
-        quality_enriched = _enrich_quality_metrics(raw_videos)
-        gender_filtered = _filter_by_target_gender(quality_enriched, target_gender)
-        quality_pool = _apply_quality_floor(gender_filtered, max_results=max_results)
+    def _run_ranking_pipeline(videos_in: list[dict[str, Any]], query_label: str) -> list[VideoCandidate]:
+        enriched = _enrich_quality_metrics(videos_in)
+        gendered = _filter_by_target_gender(enriched, target_gender)
+        original_pool = _filter_clipfarm_candidates(gendered, max_results=max_results, mode=mode)
+        quality_pool = _apply_quality_floor(original_pool, max_results=max_results)
 
         filtered = _rank_and_filter_with_llm(
             raw_videos=quality_pool,
             category=category,
             benchmark_creator=benchmark_creator,
             user_topic=user_topic,
-            search_query=used_query,
+            search_query=query_label,
             mode=mode,
             max_results=max_results,
         )
         if filtered is not None:
-            candidates = filtered
-        else:
-            diverse_pool = _select_diverse_by_channel(
-                quality_pool,
-                max_results=max_results,
-                get_channel_key=lambda v: v.get("channel_id") or v.get("channel_name"),
-                allow_duplicates=(mode == "creator"),
-            )
-            candidates = [
-                _to_candidate(
-                    v,
-                    reason=(
-                        f"'{benchmark_creator}' 채널의 관련 대표 영상입니다."
-                        if mode == "creator"
-                        else f"'{used_query}' 검색 결과 중 조회수·참여도가 우수한 영상입니다."
-                    ),
-                    trend_keywords=[kw for kw in [category, user_topic] if kw],
-                )
-                for v in diverse_pool
-            ]
+            return filtered
 
-    # 4) 1차 검색에서 통과 영상이 0건이면 핵심 2단어로 축약해 1회 자동 재검색 (trending 모드)
+        diverse_pool = _select_diverse_by_channel(
+            quality_pool,
+            max_results=max_results,
+            get_channel_key=lambda v: v.get("channel_id") or v.get("channel_name"),
+            allow_duplicates=(mode == "creator"),
+        )
+        return [
+            _to_candidate(
+                v,
+                reason=(
+                    f"'{benchmark_creator}' 채널의 관련 대표 영상입니다."
+                    if mode == "creator"
+                    else f"'{query_label}' 검색 결과 중 조회수·참여도가 우수한 영상입니다."
+                ),
+                trend_keywords=[kw for kw in [category, user_topic] if kw],
+            )
+            for v in diverse_pool
+        ]
+
+    if raw_videos:
+        candidates = _run_ranking_pipeline(raw_videos, used_query)
+
+    # 4) 오리지널 필터 후 후보가 부족하면(< 3개) 크리에이터 친화 쿼리('리뷰/하울/브이로그/레시피' 등)로 1회 보강 검색 (trending 모드)
+    min_desired = min(max_results, 3)
+    if len(candidates) < min_desired and mode == "trending":
+        creator_query = _build_creator_friendly_query(category, user_topic, target_gender)
+        if creator_query and creator_query != primary_query:
+            ok_c, creator_videos = _search_candidates(
+                mode=mode,
+                category=category,
+                benchmark_creator=None,
+                user_topic=user_topic,
+                query=creator_query,
+                pool_size=pool_size,
+                video_format=normalized_format,
+            )
+            ok = ok or ok_c
+            if creator_videos:
+                extra_candidates = _run_ranking_pipeline(creator_videos, creator_query)
+                if extra_candidates:
+                    candidates = _merge_unique_candidates(candidates, extra_candidates, max_results=max_results)
+                    if not used_query or len(candidates) == len(extra_candidates):
+                        used_query = creator_query
+
+    # 5) 여전히 통과 영상이 0건이면 핵심 2단어로 축약해 1회 자동 재검색 (trending 모드)
     if not candidates and mode == "trending":
         relaxed_query = _enforce_gender_query(
             build_clean_youtube_query(category, user_topic, max_tokens=2),
@@ -831,26 +1071,7 @@ def run_trend_agent(
             )
             ok = ok or ok2
             if retry_videos:
-                retry_enriched = _enrich_quality_metrics(retry_videos)
-                retry_gendered = _filter_by_target_gender(retry_enriched, target_gender)
-                retry_pool = _apply_quality_floor(retry_gendered, max_results=max_results)
-                filtered_retry = _rank_and_filter_with_llm(
-                    raw_videos=retry_pool,
-                    category=category,
-                    benchmark_creator=None,
-                    user_topic=user_topic,
-                    search_query=relaxed_query,
-                    mode=mode,
-                    max_results=max_results,
-                )
-                candidates = filtered_retry if filtered_retry is not None else [
-                    _to_candidate(
-                        v,
-                        reason=f"'{relaxed_query}' 키워드와 관련된 고반응 영상입니다.",
-                        trend_keywords=[kw for kw in [category, user_topic] if kw],
-                    )
-                    for v in retry_pool[:max_results]
-                ]
+                candidates = _run_ranking_pipeline(retry_videos, relaxed_query)
 
     # 5) 일치 영상 없음 안내 (가짜 Mock 금지)
     if not candidates:

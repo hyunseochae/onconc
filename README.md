@@ -239,3 +239,15 @@ docker compose up -d --build
   2. `YouTube Trend Agent`의 썸네일 시각 검증 후보 풀을 상위 8개로 최적화하고, 50초 LLM 타임아웃 + `gpt-5.4-mini` 1회 자동 폴백을 적용합니다.
 - **해결:** `frontend/src/app/api/{recommend,trends}/route.ts`, `frontend/next.config.ts`, `backend/agents/trend/agent.py`를 수정·배포하고 실서버 8000번 포트 `POST /api/recommend` `200 OK` 정상 응답을 라이브 검증했습니다.
 
+### 19. 레퍼런스 영상 추천 시 남의 영상 짜깁기·AI TTS 양산형 쇼츠 유입 문제
+- **원인:**
+  1. 소규모 클립팜 채널(구독자 500~4천명)이 해외 틱톡·도인 영상에 TTS 나레이션을 얹어 조회수 20만~50만회를 기록하면 `구독자 대비 떡상 지수(outlier_ratio)`가 50~200배로 치솟아 정량 점수 만점을 받는 **역설**이 발생했습니다.
+  2. 채널 총 영상 수(`videoCount`)나 재업로드/TTS/어필리에이트 스팸 메타데이터 필터가 없었고, 썸네일 VLM 시각 검증도 성별 지정 카테고리에서만 동작했습니다.
+- **해결 방안 (4계층 오리지널 크리에이터 필터):**
+  1. **메타데이터·공장형 채널 사전 차단:** `channels?part=statistics` 1회 배치 조회에서 `videoCount`까지 함께 수집(`fetch_channel_metadata`)하고, 재업로드·TTS(`출처:`, `틱톡`, `도인`, `클로바더빙`, `타입캐스트`), 숏츠 쿠팡/프로필 링크 팜, 공장형 대량 업로드(`영상 150개+ & 구독 1만 미만`), 조회수 대비 초저댓글 비율을 감점·1차 배제합니다.
+  2. **정량 점수 리밸런싱:** 구독자 5천 미만 채널의 `outlier_score` 상한을 `25점 → 10점`으로 제한하고, 안정적 구독자·활발한 댓글 소통 오리지널 크리에이터에게 가산점을 부여합니다.
+  3. **전 카테고리 썸네일 멀티모달 오리지널리티 검증:** `trending` 모드 전 카테고리에서 상위 8개 후보 썸네일(`detail="low"`)을 `gpt-6-luna` VLM으로 검증해 `is_original_creator: false` 또는 `originality_score < 55`인 짜깁기·노란/빨간 어그로 자막 바 쇼츠를 탈락시킵니다.
+  4. **크리에이터 친화 자동 보강 재검색:** 오리지널 필터링 후 후보가 3개 미만이면 카테고리별 크리에이터 검색어(`솔직 리뷰`, `코디 하울`, `추천템 리뷰`, `레시피`, `브이로그`)로 1회 자동 재검색해 병합합니다.
+- **해결:** `backend/services/youtube_api.py`, `backend/agents/trend/{agent,prompts}.py`, `backend/tests/test_trend_originality.py`를 구현해 전체 테스트(36/36) 통과 및 실서버 배포·검증을 완료했습니다.
+
+

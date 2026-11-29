@@ -93,7 +93,7 @@ def _normalize_video_item(video_id: str, snippet: dict[str, Any], detail: Option
         "like_count": like_count,
         "comment_count": comment_count,
         "duration_seconds": parse_iso8601_duration(content_details.get("duration")),
-        "description": (detail_snippet.get("description") or "")[:300],
+        "description": (detail_snippet.get("description") or "")[:500],
     }
 
 
@@ -343,12 +343,16 @@ def batch_check_youtube_shorts(video_ids: list[str]) -> dict[str, Optional[bool]
     return results
 
 
-def fetch_channel_subscriber_counts(channel_ids: list[str]) -> dict[str, Optional[int]]:
-    """여러 채널 ID의 구독자 수를 channels?part=statistics 단 1회 호출로 일괄 조회합니다."""
+def fetch_channel_metadata(channel_ids: list[str]) -> dict[str, dict[str, Optional[int]]]:
+    """여러 채널 ID의 구독자 수·총 영상 수·누적 조회수를 channels?part=statistics 단 1회 호출로 일괄 조회합니다."""
     unique_ids = [cid for cid in dict.fromkeys(channel_ids) if cid]
     if not unique_ids:
         return {}
     api_key = _require_api_key()
+
+    def _to_int(val: Any) -> Optional[int]:
+        return int(val) if val is not None and str(val).isdigit() else None
+
     try:
         with httpx.Client() as client:
             resp = client.get(
@@ -361,20 +365,27 @@ def fetch_channel_subscriber_counts(channel_ids: list[str]) -> dict[str, Optiona
                 timeout=12.0,
             )
             resp.raise_for_status()
-            result: dict[str, Optional[int]] = {}
+            result: dict[str, dict[str, Optional[int]]] = {}
             for item in resp.json().get("items", []):
                 cid = item.get("id")
                 stats = item.get("statistics", {})
                 if not cid:
                     continue
-                if stats.get("hiddenSubscriberCount"):
-                    result[cid] = None
-                else:
-                    raw = stats.get("subscriberCount")
-                    result[cid] = int(raw) if raw is not None and str(raw).isdigit() else None
+                sub_count = None if stats.get("hiddenSubscriberCount") else _to_int(stats.get("subscriberCount"))
+                result[cid] = {
+                    "subscriber_count": sub_count,
+                    "video_count": _to_int(stats.get("videoCount")),
+                    "view_count": _to_int(stats.get("viewCount")),
+                }
             return result
     except httpx.HTTPError:
         return {}
+
+
+def fetch_channel_subscriber_counts(channel_ids: list[str]) -> dict[str, Optional[int]]:
+    """여러 채널 ID의 구독자 수를 channels?part=statistics 단 1회 호출로 일괄 조회합니다."""
+    meta = fetch_channel_metadata(channel_ids)
+    return {cid: info.get("subscriber_count") for cid, info in meta.items()}
 
 
 def fetch_video_statistics(video_id: str) -> dict[str, Optional[int]]:
