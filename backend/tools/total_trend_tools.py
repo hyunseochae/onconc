@@ -307,8 +307,23 @@ def _fetch_youtube_signal_titles(
         ).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         if user_topic and user_topic.strip():
-            # user_topic이 명확한 하위 장르(예: category="요리/먹방", user_topic="먹방")이면 topic 단독 우선 검색
-            queries = [build_clean_youtube_query("", user_topic, max_tokens=3) or user_topic.strip()]
+            # user_topic(중분류 포함)에 성별·카테고리 맥락을 자연스럽게 보존해 검색 정확도를 높임
+            topic_clean = build_clean_youtube_query("", user_topic, max_tokens=3) or user_topic.strip()
+            cat_clean = (category or "").strip()
+            cat_lower = cat_clean.lower()
+            if any(tok in cat_lower for tok in ("남성", "남자")) and not any(
+                tok in topic_clean for tok in ("남자", "남성", "남친", "옴므", "맨즈")
+            ):
+                topic_clean = f"남자 {topic_clean}".strip()
+            elif any(tok in cat_lower for tok in ("여성", "여자")) and not any(
+                tok in topic_clean for tok in ("여자", "여성", "여친")
+            ):
+                topic_clean = f"여자 {topic_clean}".strip()
+            elif "/" not in cat_clean and len(topic_clean.split()) <= 2:
+                base_cat = cat_clean.replace("리뷰", "").strip()
+                if base_cat and base_cat.lower() not in topic_clean.lower():
+                    topic_clean = f"{topic_clean} {base_cat}".strip()
+            queries = [topic_clean]
         else:
             queries = [q for q in (profile.get("yt_queries") or []) if q][:2]
             if not queries:

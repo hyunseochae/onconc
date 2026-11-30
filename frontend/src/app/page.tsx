@@ -46,6 +46,7 @@ export default function HomePage() {
   // 입력부 상태(제작 포맷은 Short-form 기본 선택, 나머지는 미선택 초기화)
   const [videoFormat, setVideoFormat] = useState<VideoFormat | null>("shorts");
   const [categoryInput, setCategoryInput] = useState("");
+  const [subcategoryInput, setSubcategoryInput] = useState("");
   const [targetGender, setTargetGender] = useState<TargetGender>("all");
   const [benchmarkCreatorInput, setBenchmarkCreatorInput] = useState("");
   const [userTopicInput, setUserTopicInput] = useState("");
@@ -88,6 +89,7 @@ export default function HomePage() {
     setEntryPath(null);
     setVideoFormat("shorts");
     setCategoryInput("");
+    setSubcategoryInput("");
     setTargetGender("all");
     setBenchmarkCreatorInput("");
     setUserTopicInput("");
@@ -149,6 +151,7 @@ export default function HomePage() {
     setSelectedSearchQuery(item.search_query || null);
     setAppliedTopic(item.keyword);
     setUserTopicInput(item.keyword);
+    setEntryPath("direct");
     goToStep("input");
   };
 
@@ -358,6 +361,8 @@ export default function HomePage() {
             onFormatChange={setVideoFormat}
             category={categoryInput}
             onCategoryChange={setCategoryInput}
+            selectedSubcategory={subcategoryInput}
+            onSubcategoryChange={setSubcategoryInput}
             targetGender={targetGender}
             onTargetGenderChange={setTargetGender}
             benchmarkCreator={benchmarkCreatorInput}
@@ -382,6 +387,7 @@ export default function HomePage() {
             </button>
             <span className="page-context-pill">
               {formatLabel} · {lastTrendRequest?.category || categoryInput}
+              {lastTrendRequest?.user_topic ? ` · ${lastTrendRequest.user_topic}` : ""}
             </span>
             {recommendation && (
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => goToStep("videos")}>

@@ -325,6 +325,10 @@ a:hover {
   margin-bottom: 18px;
 }
 
+.form-grid.form-grid-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .field {
   display: flex;
   flex-direction: column;
