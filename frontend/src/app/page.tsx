@@ -147,15 +147,6 @@ export default function HomePage() {
     }
   };
 
-  const handleApplyTrend = (item: TrendTopicItem) => {
-    setSelectedTrend(item.keyword);
-    setSelectedSearchQuery(item.search_query || null);
-    setAppliedTopic(item.keyword);
-    setUserTopicInput(item.keyword);
-    setEntryPath("direct");
-    goToStep("input");
-  };
-
   const handleSearchYoutubeWithTrend = async (item: TrendTopicItem) => {
     setSelectedTrend(item.keyword);
     setSelectedSearchQuery(item.search_query || null);
@@ -410,7 +401,6 @@ export default function HomePage() {
               data={totalTrends}
               selectedTrendKeyword={selectedTrend}
               recommending={recommending}
-              onApplyTrend={handleApplyTrend}
               onSearchYoutubeWithTrend={handleSearchYoutubeWithTrend}
             />
           ) : (

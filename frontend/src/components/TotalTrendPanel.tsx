@@ -7,7 +7,6 @@ interface TotalTrendPanelProps {
   data: TotalTrendResponse;
   selectedTrendKeyword: string | null;
   recommending: boolean;
-  onApplyTrend: (item: TrendTopicItem) => void;
   onSearchYoutubeWithTrend: (item: TrendTopicItem) => void;
 }
 
@@ -22,7 +21,6 @@ export function TotalTrendPanel({
   data,
   selectedTrendKeyword,
   recommending,
-  onApplyTrend,
   onSearchYoutubeWithTrend,
 }: TotalTrendPanelProps) {
   const [openEvidenceIds, setOpenEvidenceIds] = useState<Record<string, boolean>>({});
@@ -143,14 +141,6 @@ export function TotalTrendPanel({
               })()}
 
               <div style={{ display: "flex", gap: 8, marginTop: "auto" }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ flex: 1 }}
-                  onClick={() => onApplyTrend(item)}
-                >
-                  {isSelected ? "주제에 적용됨 ✓" : "내 주제에 적용"}
-                </button>
                 <button
                   type="button"
                   className="btn btn-primary"
