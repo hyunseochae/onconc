@@ -78,7 +78,7 @@ export function InputForm({
   const hasFormat = Boolean(videoFormat);
   const hasTopicOrCreator = Boolean(userTopic.trim() || benchmarkCreator.trim());
   const isReady = hasCategory && hasFormat;
-  const isTrendReady = isReady && (!hasSubcategories || Boolean(activeSubcategory));
+  const isTrendReady = isReady;
   const isDirectReady = isReady && hasTopicOrCreator;
 
   const handleCategorySelect = (nextCategory: string) => {
@@ -138,11 +138,9 @@ export function InputForm({
       ? "제작 포맷(Short-form 또는 Long-form)을 먼저 선택해 주세요."
       : !hasCategory
         ? "콘텐츠 카테고리를 선택하거나 입력해 주세요."
-        : isTrendPath && hasSubcategories && !activeSubcategory
-          ? "선택한 카테고리의 중분류를 선택해 주세요."
-          : !isTrendPath && !hasTopicOrCreator
-            ? "벤치마킹하고 싶은 주제 또는 크리에이터 채널명을 입력해 주세요."
-            : null;
+        : !isTrendPath && !hasTopicOrCreator
+          ? "벤치마킹하고 싶은 주제 또는 크리에이터 채널명을 입력해 주세요."
+          : null;
 
   return (
     <section className="card">
@@ -238,25 +236,32 @@ export function InputForm({
           <div className="subfilter-bar">
             <div className="format-label-wrap">
               <span className="input-bar-label">중분류</span>
-              {hasSubcategories && <span className="field-tag required">필수</span>}
+              <span className="field-tag">선택</span>
             </div>
             {!hasCategory ? (
-              <span className="muted">카테고리를 선택하면 중분류 목록이 여기에 고정 표시됩니다.</span>
+              <span className="muted">카테고리를 선택하면 중분류 목록이 여기에 고정 표시됩니다. (미선택 시 대분류 전체 탐색)</span>
             ) : hasSubcategories ? (
               <div className="chip-row" role="group" aria-label="중분류 선택">
+                <button
+                  type="button"
+                  className={`chip chip-sub ${!activeSubcategory ? "active" : ""}`}
+                  onClick={() => onSubcategoryChange("")}
+                >
+                  전체
+                </button>
                 {subcategories.map((sub) => (
                   <button
                     key={sub}
                     type="button"
                     className={`chip chip-sub ${activeSubcategory === sub ? "active" : ""}`}
-                    onClick={() => onSubcategoryChange(sub)}
+                    onClick={() => onSubcategoryChange(activeSubcategory === sub ? "" : sub)}
                   >
                     {sub}
                   </button>
                 ))}
               </div>
             ) : (
-              <span className="muted">직접 입력한 카테고리입니다. 카테고리 전체 기준으로 트렌드를 탐색합니다.</span>
+              <span className="muted">직접 입력한 카테고리입니다. 대분류 전체 기준으로 트렌드를 탐색합니다.</span>
             )}
           </div>
         )}
