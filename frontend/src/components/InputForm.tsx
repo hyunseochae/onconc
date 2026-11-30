@@ -5,6 +5,7 @@ import type { RecommendRequest, TotalTrendRequest, VideoFormat } from "@/types/a
 
 const PRESET_CATEGORIES = [
   "IT 리뷰",
+  "게임",
   "요리",
   "먹방",
   "뷰티",

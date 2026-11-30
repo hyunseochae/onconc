@@ -897,6 +897,8 @@ def _build_creator_friendly_query(
         suffix = "코디 하울"
     elif any(k in cat for k in ("IT", "테크", "가전", "리뷰")):
         suffix = "솔직 리뷰"
+    elif any(k in cat for k in ("게임", "e스포츠")):
+        suffix = "플레이 리뷰"
     elif any(k in cat for k in ("여행", "일상", "브이로그")):
         suffix = "브이로그"
     else:
