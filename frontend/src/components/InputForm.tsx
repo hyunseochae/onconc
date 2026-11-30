@@ -76,10 +76,11 @@ export function InputForm({
 
   const hasCategory = Boolean(category.trim());
   const hasFormat = Boolean(videoFormat);
-  const hasTopicOrCreator = Boolean(userTopic.trim() || benchmarkCreator.trim());
-  const isReady = hasCategory && hasFormat;
-  const isTrendReady = isReady;
-  const isDirectReady = isReady && hasTopicOrCreator;
+  const hasCreator = Boolean(benchmarkCreator.trim());
+  const hasTopic = Boolean(userTopic.trim());
+  const hasTopicOrCreator = hasCreator || hasTopic;
+  const isTrendReady = hasCategory && hasFormat;
+  const isDirectReady = hasFormat && hasTopicOrCreator;
 
   const handleCategorySelect = (nextCategory: string) => {
     onCategoryChange(nextCategory);
@@ -93,20 +94,23 @@ export function InputForm({
   };
 
   const triggerRecommend = () => {
-    if (!isReady || !videoFormat) return;
-    const effectiveCategory = applyGenderToCategory(category, targetGender);
+    if (!isDirectReady || !videoFormat) return;
+    const effectiveCategory = hasCategory ? applyGenderToCategory(category, targetGender) : undefined;
     const trimmedTopic = userTopic.trim() || null;
     const useTrendQuery =
       Boolean(selectedSearchQuery) && Boolean(trimmedTopic) && trimmedTopic === externalTopic;
-    onSubmit({
-      category: effectiveCategory,
+    const payload: RecommendRequest = {
       video_format: videoFormat,
       benchmark_creator: benchmarkCreator.trim() || null,
       user_topic: trimmedTopic,
       selected_trend: selectedTrend || null,
       search_query: useTrendQuery ? selectedSearchQuery : null,
       max_results: FIXED_MAX_RESULTS,
-    });
+    };
+    if (effectiveCategory) {
+      payload.category = effectiveCategory;
+    }
+    onSubmit(payload);
   };
 
   const handleDiscoverTrends = () => {
@@ -132,15 +136,100 @@ export function InputForm({
     }
   };
 
-  const missingGuide = !hasFormat && !hasCategory
-    ? "제작 포맷(Short-form / Long-form)과 콘텐츠 카테고리를 먼저 선택해 주세요."
+  const missingGuide = isTrendPath
+    ? !hasFormat && !hasCategory
+      ? "제작 포맷(Short-form / Long-form)과 콘텐츠 카테고리를 먼저 선택해 주세요."
+      : !hasFormat
+        ? "제작 포맷(Short-form 또는 Long-form)을 먼저 선택해 주세요."
+        : !hasCategory
+          ? "콘텐츠 카테고리를 선택하거나 입력해 주세요."
+          : null
     : !hasFormat
       ? "제작 포맷(Short-form 또는 Long-form)을 먼저 선택해 주세요."
-      : !hasCategory
-        ? "콘텐츠 카테고리를 선택하거나 입력해 주세요."
-        : !isTrendPath && !hasTopicOrCreator
-          ? "내 콘텐츠 주제 또는 벤치마킹 크리에이터 중 하나 이상을 입력해 주세요."
-          : null;
+      : !hasTopicOrCreator
+        ? "벤치마킹 크리에이터 채널명(또는 내 콘텐츠 주제)을 입력해 주세요."
+        : null;
+
+  const renderCategoryToolbar = (optionalMode: boolean) => (
+    <div className="input-toolbar">
+      <div className="category-bar">
+        <div className="format-label-wrap">
+          <span className="input-bar-label">빠른 카테고리</span>
+          {optionalMode && <span className="field-tag">선택</span>}
+        </div>
+        <div className="chip-row">
+          {PRESET_CATEGORIES.map((item) => (
+            <button
+              key={item}
+              type="button"
+              className={`chip ${category === item ? "active" : ""}`}
+              onClick={() => handleCategorySelect(optionalMode && category === item ? "" : item)}
+            >
+              {item}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {showGenderFilter && (
+        <div className="subfilter-bar">
+          <span className="input-bar-label">타겟 성별</span>
+          <div className="chip-row" role="group" aria-label="타겟 성별 선택">
+            {(
+              [
+                ["all", "전체"],
+                ["male", "남성"],
+                ["female", "여성"],
+              ] as [TargetGender, string][]
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={`chip chip-sub ${targetGender === id ? "active" : ""}`}
+                onClick={() => onTargetGenderChange(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {isTrendPath && (
+        <div className="subfilter-bar">
+          <div className="format-label-wrap">
+            <span className="input-bar-label">중분류</span>
+            <span className="field-tag">선택</span>
+          </div>
+          {!hasCategory ? (
+            <span className="muted">카테고리를 선택하면 중분류 목록이 여기에 고정 표시됩니다. (미선택 시 대분류 전체 탐색)</span>
+          ) : hasSubcategories ? (
+            <div className="chip-row" role="group" aria-label="중분류 선택">
+              <button
+                type="button"
+                className={`chip chip-sub ${!activeSubcategory ? "active" : ""}`}
+                onClick={() => onSubcategoryChange("")}
+              >
+                전체
+              </button>
+              {subcategories.map((sub) => (
+                <button
+                  key={sub}
+                  type="button"
+                  className={`chip chip-sub ${activeSubcategory === sub ? "active" : ""}`}
+                  onClick={() => onSubcategoryChange(activeSubcategory === sub ? "" : sub)}
+                >
+                  {sub}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="muted">직접 입력한 카테고리입니다. 대분류 전체 기준으로 트렌드를 탐색합니다.</span>
+          )}
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <section className="card">
@@ -149,7 +238,7 @@ export function InputForm({
           <h2>
             {isTrendPath
               ? "어떤 분야의 뜨는 주제를 추천받을까요?"
-              : "어떤 주제의 레퍼런스 영상을 찾을까요?"}
+              : "어떤 크리에이터 · 주제의 레퍼런스 영상을 찾을까요?"}
           </h2>
           <p className="muted">
             {isTrendPath ? (
@@ -158,7 +247,7 @@ export function InputForm({
               </>
             ) : (
               <>
-                <strong>YouTube Trend Agent</strong>가 입력하신 주제·크리에이터에 맞는 고성과 오리지널 레퍼런스 영상을 바로 선별합니다.
+                <strong>YouTube Trend Agent</strong>가 벤치마킹 크리에이터(또는 주제)에 맞는 고성과 오리지널 레퍼런스 영상을 바로 선별합니다.
               </>
             )}
           </p>
@@ -168,7 +257,7 @@ export function InputForm({
         </span>
       </div>
 
-      {/* 콘텐츠 포맷 선택 (필수) */}
+      {/* 1) 제작 포맷 선택 (필수) */}
       <div className="format-bar">
         <div className="format-label-wrap">
           <span className="input-bar-label">제작 포맷</span>
@@ -192,132 +281,81 @@ export function InputForm({
         </div>
       </div>
 
-      <div className="input-toolbar">
-        <div className="category-bar">
-          <span className="input-bar-label">빠른 카테고리</span>
-          <div className="chip-row">
-            {PRESET_CATEGORIES.map((item) => (
-              <button
-                key={item}
-                type="button"
-                className={`chip ${category === item ? "active" : ""}`}
-                onClick={() => handleCategorySelect(item)}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {showGenderFilter && (
-          <div className="subfilter-bar">
-            <span className="input-bar-label">타겟 성별</span>
-            <div className="chip-row" role="group" aria-label="타겟 성별 선택">
-              {(
-                [
-                  ["all", "전체"],
-                  ["male", "남성"],
-                  ["female", "여성"],
-                ] as [TargetGender, string][]
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={`chip chip-sub ${targetGender === id ? "active" : ""}`}
-                  onClick={() => onTargetGenderChange(id)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        {isTrendPath && (
-          <div className="subfilter-bar">
-            <div className="format-label-wrap">
-              <span className="input-bar-label">중분류</span>
-              <span className="field-tag">선택</span>
-            </div>
-            {!hasCategory ? (
-              <span className="muted">카테고리를 선택하면 중분류 목록이 여기에 고정 표시됩니다. (미선택 시 대분류 전체 탐색)</span>
-            ) : hasSubcategories ? (
-              <div className="chip-row" role="group" aria-label="중분류 선택">
-                <button
-                  type="button"
-                  className={`chip chip-sub ${!activeSubcategory ? "active" : ""}`}
-                  onClick={() => onSubcategoryChange("")}
-                >
-                  전체
-                </button>
-                {subcategories.map((sub) => (
-                  <button
-                    key={sub}
-                    type="button"
-                    className={`chip chip-sub ${activeSubcategory === sub ? "active" : ""}`}
-                    onClick={() => onSubcategoryChange(activeSubcategory === sub ? "" : sub)}
-                  >
-                    {sub}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <span className="muted">직접 입력한 카테고리입니다. 대분류 전체 기준으로 트렌드를 탐색합니다.</span>
-            )}
-          </div>
-        )}
-      </div>
+      {isTrendPath && renderCategoryToolbar(false)}
 
       <form onSubmit={handleSubmit}>
-        <div className={`form-grid ${isTrendPath ? "form-grid-single" : ""}`}>
-          <div className="field">
-            <div className="field-label-row">
-              <label htmlFor="category">콘텐츠 카테고리</label>
-              <span className="field-tag required">필수</span>
+        {isTrendPath ? (
+          <div className="form-grid form-grid-single">
+            <div className="field">
+              <div className="field-label-row">
+                <label htmlFor="category">콘텐츠 카테고리</label>
+                <span className="field-tag required">필수</span>
+              </div>
+              <input
+                id="category"
+                type="text"
+                value={category}
+                onChange={(e) => handleCategorySelect(e.target.value)}
+                placeholder="예: IT 리뷰, 게임, 요리, 뷰티"
+                required
+              />
             </div>
-            <input
-              id="category"
-              type="text"
-              value={category}
-              onChange={(e) => handleCategorySelect(e.target.value)}
-              placeholder="예: IT 리뷰, 게임, 요리, 뷰티"
-              required
-            />
           </div>
-
-          {!isTrendPath && (
-            <div className="field">
-              <div className="field-label-row">
-                <label htmlFor="topic">내 콘텐츠 주제</label>
-                <span className={`field-tag ${benchmarkCreator.trim() ? "" : "required"}`}>
-                  {benchmarkCreator.trim() ? "선택" : "필수"}
-                </span>
+        ) : (
+          <>
+            {/* 2) 벤치마킹 크리에이터 (우선 배치) + 내 콘텐츠 주제 */}
+            <div className="form-grid">
+              <div className="field">
+                <div className="field-label-row">
+                  <label htmlFor="creator">벤치마킹 크리에이터</label>
+                  <span className={`field-tag ${hasTopic ? "" : "required"}`}>
+                    {hasTopic ? "선택" : "필수"}
+                  </span>
+                </div>
+                <input
+                  id="creator"
+                  type="text"
+                  value={benchmarkCreator}
+                  onChange={(e) => onBenchmarkCreatorChange(e.target.value)}
+                  placeholder="예: 잇섭, 곽튜브, 침착맨 (유튜브 채널명 입력)"
+                />
               </div>
-              <input
-                id="topic"
-                type="text"
-                value={userTopic}
-                onChange={(e) => onUserTopicChange(e.target.value)}
-                placeholder="예: 아이폰 배터리 꿀팁, 겨울 남자 코트 코디"
-              />
-            </div>
-          )}
 
-          {!isTrendPath && (
-            <div className="field">
-              <div className="field-label-row">
-                <label htmlFor="creator">벤치마킹 크리에이터</label>
-                <span className="field-tag">선택</span>
+              <div className="field">
+                <div className="field-label-row">
+                  <label htmlFor="topic">내 콘텐츠 주제</label>
+                  <span className="field-tag">선택</span>
+                </div>
+                <input
+                  id="topic"
+                  type="text"
+                  value={userTopic}
+                  onChange={(e) => onUserTopicChange(e.target.value)}
+                  placeholder="특정 주제가 있다면 입력 (비워두면 크리에이터 대표 영상 추천)"
+                />
               </div>
-              <input
-                id="creator"
-                type="text"
-                value={benchmarkCreator}
-                onChange={(e) => onBenchmarkCreatorChange(e.target.value)}
-                placeholder="특정 채널명이 있다면 입력 (비워두면 주제 기반 추천)"
-              />
             </div>
-          )}
-        </div>
+
+            {/* 3) 콘텐츠 카테고리 (선택) */}
+            {renderCategoryToolbar(true)}
+
+            <div className="form-grid form-grid-single">
+              <div className="field">
+                <div className="field-label-row">
+                  <label htmlFor="category">콘텐츠 카테고리</label>
+                  <span className="field-tag">선택 · 비워도 검색 가능</span>
+                </div>
+                <input
+                  id="category"
+                  type="text"
+                  value={category}
+                  onChange={(e) => handleCategorySelect(e.target.value)}
+                  placeholder="선택 사항 (예: IT 리뷰, 게임, 요리, 뷰티)"
+                />
+              </div>
+            </div>
+          </>
+        )}
 
         {missingGuide && (
           <p className="required-inline-hint" role="status">

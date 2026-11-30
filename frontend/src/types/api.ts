@@ -39,7 +39,7 @@ export interface TotalTrendResponse {
 }
 
 export interface RecommendRequest {
-  category: string;
+  category?: string | null;
   video_format?: VideoFormat;
   benchmark_creator?: string | null;
   user_topic?: string | null;

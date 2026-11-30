@@ -116,6 +116,6 @@ class AnalyzeRequest(BaseModel):
     """POST /api/analyze 요청 스키마 (4단계 사용자 선택 영상 + 컨텍스트)."""
 
     selected_video: VideoCandidate
-    category: str = Field(..., min_length=1)
+    category: str = Field(default="크리에이터 벤치마킹")
     benchmark_creator: Optional[str] = None
     user_topic: Optional[str] = None

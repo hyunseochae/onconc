@@ -181,7 +181,11 @@ export default function HomePage() {
       await streamAnalysis(
         {
           selected_video: video,
-          category: lastRequest.category,
+          category:
+            lastRequest.category?.trim() ||
+            lastRequest.benchmark_creator?.trim() ||
+            video.channel_name ||
+            "크리에이터 벤치마킹",
           benchmark_creator: lastRequest.benchmark_creator,
           user_topic: lastRequest.user_topic || selectedTrend,
         },
@@ -427,7 +431,9 @@ export default function HomePage() {
               ← {totalTrends ? "트렌드 추천으로" : "기획 설정으로"}
             </button>
             <span className="page-context-pill">
-              {formatLabel} · {lastRequest?.category || categoryInput}
+              {formatLabel}
+              {lastRequest?.benchmark_creator ? ` · ${lastRequest.benchmark_creator}` : ""}
+              {lastRequest?.category ? ` · ${lastRequest.category}` : ""}
               {lastRequest?.user_topic ? ` · ${lastRequest.user_topic}` : ""}
             </span>
             {(status || analysisReport) && (

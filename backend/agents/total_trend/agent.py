@@ -49,10 +49,11 @@ def validate_content_input(
     category: str,
     user_topic: Optional[str] = None,
     benchmark_creator: Optional[str] = None,
+    require_category: bool = True,
 ) -> Optional[str]:
     """의미 없는 자모 나열/난수/기호 입력을 사전 차단해 할루시네이션을 방지합니다."""
     for label, value, required in [
-        ("콘텐츠 카테고리", category, True),
+        ("콘텐츠 카테고리", category, require_category),
         ("내 콘텐츠 주제", user_topic, False),
         ("벤치마킹 크리에이터", benchmark_creator, False),
     ]:

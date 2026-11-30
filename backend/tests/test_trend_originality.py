@@ -206,3 +206,44 @@ def test_run_trend_agent_fills_shortfall_up_to_requested_max_results() -> None:
     assert len(resp.videos) == 5
     assert len(search_calls) == 2
     assert len({v.video_id for v in resp.videos}) == 5
+
+
+def test_post_api_recommend_allows_omitting_category_for_benchmark_creator() -> None:
+    from fastapi.testclient import TestClient
+    from backend.app.main import app
+
+    client = TestClient(app)
+
+    with patch.object(GraphConfig, "has_youtube_key", new_callable=PropertyMock, return_value=False):
+        resp_no_cat = client.post(
+            "/api/recommend",
+            json={
+                "video_format": "shorts",
+                "benchmark_creator": "잇섭",
+                "max_results": 4,
+            },
+        )
+        assert resp_no_cat.status_code == 200, resp_no_cat.text
+        data_no_cat = resp_no_cat.json()
+        assert data_no_cat["mode"] == "creator"
+        assert data_no_cat["category"] == ""
+        assert data_no_cat["benchmark_creator"] == "잇섭"
+        assert len(data_no_cat["videos"]) == 4
+
+        resp_with_cat = client.post(
+            "/api/recommend",
+            json={
+                "category": "IT 리뷰",
+                "video_format": "shorts",
+                "benchmark_creator": "잇섭",
+                "max_results": 4,
+            },
+        )
+        assert resp_with_cat.status_code == 200, resp_with_cat.text
+        assert resp_with_cat.json()["category"] == "IT 리뷰"
+
+    resp_empty = client.post(
+        "/api/recommend",
+        json={"video_format": "shorts", "max_results": 4},
+    )
+    assert resp_empty.status_code == 422

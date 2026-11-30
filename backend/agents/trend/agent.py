@@ -602,11 +602,15 @@ def _rank_and_filter_with_llm(
             for v in eval_pool
         ]
 
+        effective_category_prompt = (
+            category
+            or (f"{benchmark_creator} 채널 대표 영상" if benchmark_creator else "전체")
+        )
         user_prompt = TREND_USER_PROMPT_TEMPLATE.format(
-            category=category,
+            category=effective_category_prompt,
             benchmark_creator=benchmark_creator or "미지정 (카테고리·주제 탐색)",
             user_topic=user_topic or "미지정",
-            search_query=search_query,
+            search_query=search_query or (benchmark_creator or ""),
             mode=mode,
             max_results=max_results,
             raw_videos_json=json.dumps(compact_videos, ensure_ascii=False),
@@ -814,7 +818,7 @@ def _search_candidates(
         tool_result = get_creator_videos_tool.invoke(
             {
                 "creator_name": benchmark_creator.strip(),
-                "category": user_topic or category,
+                "category": (user_topic or category or None),
                 "max_results": pool_size,
                 "video_duration": yt_duration,
             }
@@ -950,10 +954,18 @@ def run_trend_agent(
     normalized_format = video_format if video_format in {"shorts", "longform", "all"} else "all"
 
     # 1) 입력 가드레일: 무의미한 입력(자모 나열 등) 즉시 차단
-    invalid_msg = validate_content_input(category, user_topic, benchmark_creator)
+    #    크리에이터 또는 주제가 지정된 경우 카테고리는 선택 사항으로 허용
+    clean_category = (category or "").strip()
+    require_category = (mode != "creator") and not bool((user_topic or "").strip())
+    invalid_msg = validate_content_input(
+        clean_category,
+        user_topic,
+        benchmark_creator,
+        require_category=require_category,
+    )
     if invalid_msg:
         return RecommendResponse(
-            category=category,
+            category=clean_category,
             video_format=normalized_format,  # type: ignore[arg-type]
             benchmark_creator=benchmark_creator,
             user_topic=user_topic,
@@ -965,22 +977,23 @@ def run_trend_agent(
 
     # 2) 개발 환경(YouTube API 키 미설정)일 때만 Mock 반환
     if not config.has_youtube_key:
-        mocks = _build_mock_candidates(category, benchmark_creator, user_topic, max_results)
+        mocks = _build_mock_candidates(clean_category or "크리에이터", benchmark_creator, user_topic, max_results)
         if normalized_format == "shorts":
             for m in mocks:
                 m.duration_seconds = 42
         return RecommendResponse(
-            category=category,
+            category=clean_category,
             video_format=normalized_format,  # type: ignore[arg-type]
             benchmark_creator=benchmark_creator,
             user_topic=user_topic,
             mode=mode,
             is_mock=True,
-            search_query_used=search_query or build_clean_youtube_query(category, user_topic),
+            search_query_used=search_query or build_clean_youtube_query(clean_category, user_topic) or (benchmark_creator or "").strip(),
             videos=mocks,
         )
 
     # 3) 2-트랙 병렬 후보 수집 + 구독자/총영상수/클립팜감점 계산 + 타겟 성별 필터 + 1차 클립팜 배제 + 단계적 품질 컷
+    category = clean_category
     target_gender = _extract_target_gender(category, user_topic)
     base_query = (search_query or "").strip() or build_clean_youtube_query(category, user_topic, max_tokens=4)
     primary_query = _enforce_gender_query(base_query, target_gender)
@@ -995,7 +1008,7 @@ def run_trend_agent(
         video_format=normalized_format,
     )
 
-    used_query = primary_query
+    used_query = primary_query or (benchmark_creator or "").strip()
     candidates: list[VideoCandidate] = []
     evaluated_ids: set[str] = set()
 

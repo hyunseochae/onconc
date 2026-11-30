@@ -14,14 +14,15 @@ router = APIRouter(prefix="/api", tags=["recommend"])
 async def recommend_videos(request: RecommendRequest) -> RecommendResponse:
     """사용자 입력을 바탕으로 YouTube Trend Agent(youtube_trend_graph)를 실행해 추천 영상 목록을 반환합니다."""
     try:
+        clean_category = (request.category or "").strip()
+        clean_creator = request.benchmark_creator.strip() if request.benchmark_creator else None
+        clean_topic = request.user_topic.strip() if request.user_topic else None
         state_out = await youtube_trend_graph.ainvoke(
             {
-                "category": request.category.strip(),
+                "category": clean_category,
                 "video_format": request.video_format,
-                "benchmark_creator": request.benchmark_creator.strip()
-                if request.benchmark_creator
-                else None,
-                "user_topic": request.user_topic.strip() if request.user_topic else None,
+                "benchmark_creator": clean_creator,
+                "user_topic": clean_topic,
                 "selected_trend": request.selected_trend.strip()
                 if request.selected_trend
                 else None,
@@ -37,10 +38,10 @@ async def recommend_videos(request: RecommendRequest) -> RecommendResponse:
         ]
         mode = state_out.get("recommend_mode", "trending")
         return RecommendResponse(
-            category=request.category.strip(),
+            category=clean_category,
             video_format=state_out.get("video_format", request.video_format),
-            benchmark_creator=request.benchmark_creator,
-            user_topic=request.user_topic,
+            benchmark_creator=clean_creator,
+            user_topic=clean_topic,
             mode="creator" if mode == "creator" else "trending",
             is_mock=bool(state_out.get("trend_is_mock", False)),
             search_query_used=state_out.get("recommend_search_query"),

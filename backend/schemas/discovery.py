@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 VideoFormat = Literal["shorts", "longform", "all"]
@@ -80,7 +80,10 @@ class TotalTrendResponse(BaseModel):
 class RecommendRequest(BaseModel):
     """1~2단계 YouTube Trend Agent 사용자 입력 스키마."""
 
-    category: str = Field(..., min_length=1, description="콘텐츠 카테고리 (필수)")
+    category: Optional[str] = Field(
+        default=None,
+        description="콘텐츠 카테고리 (크리에이터 또는 주제 입력 시 선택)",
+    )
     video_format: VideoFormat = Field(
         default="all",
         description="목표 콘텐츠 포맷 (shorts: 1분 이내 / longform: 3분 이상 / all: 전체)",
@@ -107,6 +110,16 @@ class RecommendRequest(BaseModel):
         le=10,
         description="추천받을 유튜브 영상 개수",
     )
+
+    @model_validator(mode="after")
+    def _ensure_search_anchor(self) -> "RecommendRequest":
+        has_any = any(
+            bool((v or "").strip())
+            for v in (self.category, self.benchmark_creator, self.user_topic, self.search_query)
+        )
+        if not has_any:
+            raise ValueError("카테고리, 벤치마킹 크리에이터, 또는 콘텐츠 주제 중 하나 이상을 입력해 주세요.")
+        return self
 
 
 class VideoCandidate(BaseModel):
@@ -136,7 +149,7 @@ class VideoCandidate(BaseModel):
 class RecommendResponse(BaseModel):
     """POST /api/recommend 응답 스키마."""
 
-    category: str
+    category: str = ""
     video_format: VideoFormat = "all"
     benchmark_creator: Optional[str] = None
     user_topic: Optional[str] = None
