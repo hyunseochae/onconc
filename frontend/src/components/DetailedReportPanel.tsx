@@ -7,6 +7,7 @@ import type { AnalysisReport } from "@/types/api";
 const INITIAL_KEYFRAME_PREVIEW = 24;
 
 export function DetailedReportPanel({ report }: { report: AnalysisReport }) {
+  const [showTimelineAnalysis, setShowTimelineAnalysis] = useState(false);
   const [showAllKeyframes, setShowAllKeyframes] = useState(false);
   const vlmBudget = report.vlm_calls_budget ?? Math.max(1, report.vlm_calls_used || 2);
   const hasMoreKeyframes = report.keyframes.length > INITIAL_KEYFRAME_PREVIEW;
@@ -23,14 +24,38 @@ export function DetailedReportPanel({ report }: { report: AnalysisReport }) {
 
     <section className="detail-block hook-detail"><div><span className="report-kicker">초반 훅 분석 · {report.hook_analysis.duration_sec}초</span><h3>{report.hook_analysis.hook_type}</h3><p>{report.hook_analysis.summary}</p></div><div className="detail-bullets"><div><b>시각 요소</b>{report.hook_analysis.visual_elements.length ? <ul>{report.hook_analysis.visual_elements.map((item, i) => <li key={i}>{item}</li>)}</ul> : <p>확인 정보 없음</p>}</div><div><b>시청 유지 장치</b>{report.hook_analysis.retention_drivers.length ? <ul>{report.hook_analysis.retention_drivers.map((item, i) => <li key={i}>{item}</li>)}</ul> : <p>확인 정보 없음</p>}</div></div></section>
 
-    <section className="detail-block"><div className="detail-block-heading"><div><span className="report-kicker">구간별 장면 근거</span><h3>원본 영상 전개 분석</h3></div><span className="badge badge-neutral">키프레임 {report.keyframes.length}장</span></div><div className="detail-scenes">{report.sections.map((section, index) => {
-      const frame = report.keyframes.find((item) => section.keyframe_urls.includes(item.image_url));
-      const isVertical =
-        frame?.width && frame?.height
-          ? frame.height > frame.width
-          : report.keyframes.some((k) => Boolean(k.width && k.height && k.height > k.width));
-      return <article className={`detail-scene ${isVertical ? "is-shorts" : "is-longform"}`} key={`${section.timecode}-${index}`}><div className="detail-scene-frame">{frame ? <img src={resolveMediaUrl(frame.image_url) || ""} alt={`${frame.timestamp_label} 키프레임`} loading="lazy" /> : <div className="empty-frame">연결된 프레임 없음</div>}<span>{frame?.timestamp_label || section.timecode}</span></div><div className="detail-scene-content"><div className="source-storyboard-title"><span>{section.timecode}</span><h4>{section.section_title}</h4></div><p><b>구간 요약</b>{section.narrative_summary}</p><p><b>화면 관찰</b>{section.visual_notes || "화면 분석 정보 없음"}</p><p><b>편집 패턴</b>{section.editing_style || "편집 분석 정보 없음"}</p></div></article>;
-    })}</div></section>
+    <section className="detail-block">
+      <div
+        className="detail-block-heading"
+        style={{ marginBottom: showTimelineAnalysis ? 14 : 0 }}
+      >
+        <div>
+          <span className="report-kicker">구간별 장면 근거 · {report.sections.length}개 구간</span>
+          <h3>원본 영상 전개 분석</h3>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span className="badge badge-neutral">키프레임 {report.keyframes.length}장</span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            aria-expanded={showTimelineAnalysis}
+            onClick={() => setShowTimelineAnalysis((prev) => !prev)}
+          >
+            {showTimelineAnalysis ? "접기 ▴" : "펼쳐보기 ▾"}
+          </button>
+        </div>
+      </div>
+      {showTimelineAnalysis && (
+        <div className="detail-scenes">{report.sections.map((section, index) => {
+          const frame = report.keyframes.find((item) => section.keyframe_urls.includes(item.image_url));
+          const isVertical =
+            frame?.width && frame?.height
+              ? frame.height > frame.width
+              : report.keyframes.some((k) => Boolean(k.width && k.height && k.height > k.width));
+          return <article className={`detail-scene ${isVertical ? "is-shorts" : "is-longform"}`} key={`${section.timecode}-${index}`}><div className="detail-scene-frame">{frame ? <img src={resolveMediaUrl(frame.image_url) || ""} alt={`${frame.timestamp_label} 키프레임`} loading="lazy" /> : <div className="empty-frame">연결된 프레임 없음</div>}<span>{frame?.timestamp_label || section.timecode}</span></div><div className="detail-scene-content"><div className="source-storyboard-title"><span>{section.timecode}</span><h4>{section.section_title}</h4></div><p><b>구간 요약</b>{section.narrative_summary}</p><p><b>화면 관찰</b>{section.visual_notes || "화면 분석 정보 없음"}</p><p><b>편집 패턴</b>{section.editing_style || "편집 분석 정보 없음"}</p></div></article>;
+        })}</div>
+      )}
+    </section>
 
     <div className="detail-insight-grid"><article className="detail-block"><span className="report-kicker">반복 편집 패턴</span><ul>{report.editing_patterns.map((item, i) => <li key={i}>{item}</li>)}</ul></article><article className="detail-block"><span className="report-kicker">연관 트렌드 해석</span><ul>{report.trend_relations.map((item, i) => <li key={i}>{item}</li>)}</ul></article><article className="detail-block"><span className="report-kicker">성공 요인</span><ul>{report.success_factors.map((item, i) => <li key={i}>{item}</li>)}</ul></article><article className="detail-block"><span className="report-kicker">시청자 반응</span><p>{report.audience_reaction_summary || "댓글 근거 확인 불가"}</p></article></div>
 
