@@ -112,7 +112,7 @@ flowchart LR
 | **사용자 입력** | `category`, `video_format`(`shorts`/`longform`), `user_topic`, `search_query`(트렌드 경로 연계), `benchmark_creator`(선택), `max_results`(4 고정) |
 | **참고하는 외부 데이터** | 1. **YouTube Data API v3 `/search` 2-트랙 병렬 검색**: `order="relevance"` + 최근 180일 `order="viewCount"` (후보 25~35개 확보)<br>2. **YouTube `/videos` 상세 통계**: 조회수·좋아요·댓글·길이·설명(최대 500자)<br>3. **YouTube `/channels` 배치 메타데이터**: 채널 `subscriberCount` + **`videoCount`(총 영상 수)** 1회 일괄 조회<br>4. **실제 세로 숏츠 판별**: `HEAD https://www.youtube.com/shorts/{video_id}` 병렬 호출 (`200`=세로 숏츠, `303`=가로 롱폼)<br>5. **후보 썸네일 이미지 (상위 12개, `detail="low"`)** |
 | **핵심 알고리즘 (4계층 오리지널 필터)** | 1. **1계층(메타데이터·공장형 차단):** `출처:`, `틱톡`, `도인`, `클로바더빙`, `타입캐스트`, 숏츠 쿠팡/프로필 링크 팜, 공장형 업로드(`영상 150개+ & 구독 1만 미만`), 조회수 대비 초저댓글 비율 감점 및 1차 배제<br>2. **2계층(정량 리밸런싱):** 소규모 채널(`구독 < 5천`)의 `outlier_ratio` 점수 상한을 `25점 → 10점`으로 제한(클립팜 떡상 역설 방지), 오리지널 구독자·활발한 댓글 소통 가산점<br>3. **3계층(전 카테고리 썸네일 VLM 검증):** 상위 12개 썸네일을 `gpt-6-luna` VLM으로 검사해 남의 영상 짜깁기·노란/빨간 어그로 자막 바 쇼츠(`is_original_creator: false` 또는 `originality_score < 55`) 및 반대 성별 출연자 탈락<br>4. **4계층(요청 개수 자동 보강):** 필터 후 부족 시 ① 1차 풀 차순위 추가 평가 → ② 카테고리별 크리에이터 친화 쿼리(`솔직 리뷰`, `코디 하울`, `플레이 리뷰`, `레시피` 등) → ③ 핵심 2단어 확장 검색으로 중복 없이 4개 충족 + 채널당 1개 우선 다양성 유지 |
-| **사용 모델** | `gpt-6-luna` (VLM + LLM Structured Output, 50s 타임아웃 + `gpt-5.4-mini` 폴백) |
+| **사용 모델 (3단계 폴백 체인)** | 1순위: `gpt-6-luna` VLM (썸네일 12장 시각 검증, `timeout=50s`) → 2순위: `gpt-6-luna` 텍스트 전용 (`timeout=50s`) → 3순위: `gpt-5.4-mini` 텍스트 전용 (`timeout=35s`) → 최종 안전망: 정량 품질 점수 기반 반환 |
 | **결과값 (`RecommendResponse`)** | - `videos[]` (4개, 2×2 카드): 제목·썸네일·채널명·구독자·조회수·길이, **`퀄리티 점수`**(관련도 30% + 완성도 20% + 오리지널리티 20% + 정량 30%), **`구독자 대비 N배 성과`**, **`좋아요율 %`**, 추천 이유(`reason`), `trend_keywords`, `Short-form`/`Long-form` 포맷 배지 |
 
 ---
@@ -154,6 +154,16 @@ flowchart LR
 | **핵심 처리** | - 리스크 항목을 **사전 회피**하도록 대사·자막·연출 지시(`action_guide`, `spoken_lines`, `screen_caption`, `risk_note`)를 전면 재작성<br>- 이미지 URL·타임코드는 LLM이 건드리지 않고 입력 장면과 `scene_no` 기준으로 Python이 안전하게 병합<br>- ReportLab 기반 한글 PDF 렌더링(포맷별 이미지 비율 유지, 경로 탐색 차단) | - 원본 제목 복사 및 과장/조회수 보장 표현 금지<br>- 서로 다른 3가지 각도(궁금증 / 검색 의도 / 비교·실용)로 제목 3개 도출 |
 | **사용 모델** | `gpt-6-luna` (실패 시 `ONCONC_LLM_MODEL` 재시도 → 결정론적 폴백) | `gpt-6-luna` (`TitleIdeasResponse`) |
 | **결과값** | **`VibeCast` 브랜딩 촬영 대본 PDF 파일** (표지 메타 · 장면별 레퍼런스 스틸컷 · 행동강령/카메라 연출 · 실제 읽을 멘트 · 화면 자막 · 리스크 주의사항) | 클릭·복사 가능한 **추천 제목 후보 3개** |
+
+#### 에이전트 간 데이터 전달 구조 (`Analysis → Risk` 자동 실행 + `Analysis & Risk → Shooting Script` On-Demand)
+- **영상 선택 직후 자동 실행 (`POST /api/analyze`):**
+  - `Analysis Agent`가 생성한 `AnalysisReport`를 **`Risk Agent`가 즉시 넘겨받아** 원본 영상의 6대 리스크(`RiskReport`)를 진단합니다.
+  - 화면의 `2. 스토리보드`와 `3. 대본 초안` 탭은 매번 새 AI 대본을 무조건 창작하지 않고(할루시네이션 방지), `AnalysisReport`의 실제 구간·VLM 교정 대사(`clean_script_lines`)·키프레임을 바탕으로 구조화해 보여줍니다.
+- **사용자 버튼 클릭 시 실행 (On-Demand):**
+  - **`Shooting Script Agent`** (`촬영 대본 PDF 다운로드`): **`AnalysisReport` 결과(스토리보드 장면·훅·성공 요인·톤앤매너)와 `RiskReport` 결과(리스크 항목·예상 악플·수정 권고·체크리스트)를 모두 전달받아**, 위험 요소를 사전에 회피한 최종 촬영 대본(행동강령·멘트·화면 자막)을 생성하고 PDF로 렌더링합니다.
+  - **`Title Generator`** (`분석 기반 제목 생성`): `AnalysisReport`의 훅·성공 요인·연관 트렌드를 전달받아 제목 후보 3개를 생성합니다.
+- **발표 한 줄 요약:**
+  > *"초기 기획의 `Analysis → Script → Risk` 직렬 구조에서, 할루시네이션을 막기 위해 **`Analysis → Risk`로 원본 구조와 리스크를 먼저 완전히 검증**하고, 최종 촬영 대본(**`Shooting Script Agent`**)은 **`Analysis` 결과와 `Risk` 진단 결과를 함께 받아 리스크를 회피한 촬영 대본 PDF를 생성**하는 구조로 발전시켰습니다."*
 
 ---
 
