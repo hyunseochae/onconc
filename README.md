@@ -250,4 +250,38 @@ docker compose up -d --build
   4. **크리에이터 친화 자동 보강 재검색:** 오리지널 필터링 후 후보가 3개 미만이면 카테고리별 크리에이터 검색어(`솔직 리뷰`, `코디 하울`, `추천템 리뷰`, `레시피`, `브이로그`)로 1회 자동 재검색해 병합합니다.
 - **해결:** `backend/services/youtube_api.py`, `backend/agents/trend/{agent,prompts}.py`, `backend/tests/test_trend_originality.py`를 구현해 전체 테스트(36/36) 통과 및 실서버 배포·검증을 완료했습니다.
 
+### 20. 레퍼런스 영상 추천 개수가 요청 수(`max_results`)보다 적게 반환되던 문제
+- **원인:** 썸네일 VLM 평가 풀(`eval_pool`)이 상위 8개로 제한되어 필터 탈락 후 2~3개만 남는 경우가 잦았고, 크리에이터 친화 보강 재검색 기준도 `min(max_results, 3)`으로 고정되어 5개를 요청해도 3개만 나오면 추가 보강을 수행하지 않았습니다.
+- **해결 방안:**
+  1. VLM 평가 풀을 **8개 → 12개**로 확대하고 `max_tokens` 버퍼를 `2000`으로 늘립니다.
+  2. 보강 기준을 `max_results` 전체로 변경해, 부족 시 ① 같은 1차 검색 풀의 미평가 차순위 후보 추가 평가(API 추가 호출 없음) → ② 크리에이터 친화 보강 검색 → ③ 핵심 2단어 확장 검색 순으로 중복 없이 부족분을 채웁니다.
+- **해결:** `backend/agents/trend/agent.py`, `backend/tests/test_trend_originality.py`를 수정해 `pytest` **37/37 통과** 및 실서버 라이브 테스트(`max_results: 5` → 5/5 오리지널 크리에이터 반환, 14.5초)를 검증했습니다.
+
+### 21. 롱폼 영상 분석 시 키프레임 24장·VLM 16장·자막 6,000자 고정으로 인한 장면 누락
+- **원인:** 영상 길이와 무관하게 `max_keyframes=24`, `max_vlm_calls=2`(1회 10장, 롱폼 실제 16장), `transcript_full_text[:6000]`가 하드코딩되어 10~30분 롱폼 영상에서 38~75초당 1장만 분석되고 후반부 대사가 잘릴 수 있었습니다.
+- **해결 방안 (초고밀도 적응형 파이프라인):**
+  1. `compute_adaptive_keyframe_count()`로 영상 길이에 비례해 **약 5초당 1장 기준**(숏츠 12~24장 · 5분 60장 · 10분 120장 · 15분+ **최대 180장**)으로 동적 추출합니다(`KEYFRAME_CACHE_VERSION = 3`).
+  2. VLM 예산을 **1회 최대 15장 × 최대 12회(최대 180장 전량 분석)**로 확대해 `ThreadPoolExecutor(max_workers=4)`로 시간순 청크를 병렬 처리하고(`VLM_CACHE_VERSION = 3`), 대본 원문 전달 한도도 `18,000자`(세그먼트 240개)로 확장합니다.
+  3. 상세 리포트의 `VLM 호출` 표기를 동적 예산(`{used}/{budget}회`)으로 연동하고, 추출 키프레임 갤러리에 `loading="lazy"` + 기본 24장 미리보기/`전체 N장 모두 보기` 토글을 추가합니다.
+- **해결:** `backend/graph/config.py`, `backend/services/{media_pipeline,vlm_service}.py`, `backend/tools/media_tools.py`, `backend/schemas/analysis.py`, `backend/agents/analysis/agent.py`, `frontend/src/{types/api.ts,components/DetailedReportPanel.tsx}`를 수정해 `pytest` **38/38 통과** 및 실서버 배포를 완료했습니다.
+
+### 22. 시작 파이프라인 2-Path 분기, 카테고리별 고정 중분류(선택) 및 2×2 카드 그리드
+- **원인:** `Total Trend Agent` 경로(주제 없음)와 `YouTube Trend Agent` 경로(벤치마킹 주제 있음)가 한 폼에 섞여 있어 첫 사용자가 흐름을 직관적으로 이해하기 어려웠고, 추천 수 선택과 자유 주제 입력란이 불필요한 입력 부담을 주었습니다.
+- **해결 방안:**
+  1. 기획 설정 진입 전 **시작 선택 화면**을 도입해 **`지금 뜨는 주제 찾기`**(4단계: 기획 설정→트렌드 추천→레퍼런스 영상→분석·리포트)와 **`벤치마킹 유튜브 영상 바로 찾기`**(3단계: 기획 설정→레퍼런스 영상→분석·리포트)로 파이프라인과 상단 스텝 바를 완전 분리합니다.
+  2. 두 분기 모두 제작 포맷 기본값을 **`Short-form`**으로 두고, `게임` 빠른 카테고리를 추가하며, 추천 영상 수 선택 UI를 제거하고 **4개 고정** + **2×2 그리드**로 정렬합니다.
+  3. 트렌드 탐색 경로의 자유 주제 입력란을 **카테고리별 고정 중분류 선택 UI(선택 사항, 미선택 시 대분류 전체 탐색)**로 교체해 선택값을 `POST /api/trends`에 전달하고, 백엔드 `total_trend_tools.py`가 중분류 검색 시 카테고리·성별 맥락을 유지하도록 보강합니다.
+- **해결:** `frontend/src/lib/categories.ts`를 신설하고 `frontend/src/{app/page.tsx,app/globals.css,components/InputForm.tsx,components/TotalTrendPanel.tsx,components/VideoRecommendList.tsx}`, `backend/tools/total_trend_tools.py`를 수정·배포했습니다.
+
+### 23. 분석·리포트 페이지 정보 계층 재설계 및 UI 세부 정리
+- **원인:** 분석 완료(100%) 후에도 상단에 진행률 카드가 계속 공간을 차지했고, `최종 리포트`가 탭 안에 숨어 있었으며, `상세 리포트`의 `원본 영상 전개 분석`이 `스토리보드`와 유사하게 펼쳐져 있어 중복 인상을 주었습니다.
+- **해결 방안:**
+  1. 실시간 진행률이 `100%`(`done`)에 도달하면 진행 상태 카드를 자동으로 숨깁니다.
+  2. **`최종 리포트`**(통계·연관 키워드·성공 요인·시청자 반응)를 페이지 상단에 고정하고, 하단을 **`1. 상세 리포트` · `2. 스토리보드` · `3. 대본 초안` · `4. 리스크 진단`** 4개 탭으로 재구성합니다.
+  3. `1. 상세 리포트` 내 `원본 영상 전개 분석`을 기본 접힘 상태(`펼쳐보기 ▾` / `접기 ▴`)로 두고, 레퍼런스 포맷 배지를 `Short-form` / `Long-form`으로 통일하며, 트렌드 카드의 불필요한 `내 주제에 적용` 버튼을 제거했습니다.
+- **해결:** `frontend/src/components/StoryboardPanel.tsx`를 신설하고 `frontend/src/{app/page.tsx,components/AnalysisSummaryCard.tsx,components/DetailedReportPanel.tsx,components/ScriptResultPanel.tsx,components/RiskReportPanel.tsx,components/TotalTrendPanel.tsx,components/VideoRecommendList.tsx}`를 수정해 실서버 배포를 완료했습니다.
+
+> 발표 및 프로젝트 전체 아키텍처·에이전트별 상세 정리는 [final.md](./final.md)를 참고하세요.
+
+
 
