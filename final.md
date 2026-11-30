@@ -43,13 +43,52 @@ flowchart LR
     UI -.-> ShootingPDF["On-Demand: Shooting Script Agent -> 촬영 대본 PDF 다운로드"]
 ```
 
-### LangGraph 실행 그래프 구성 (`backend/graph/workflow.py`)
-| 그래프 | API 엔드포인트 | 역할 | 전송 방식 |
+### LangGraph 오케스트레이션 구조 & 시각화 (`backend/graph/workflow.py`, `backend/graph/state.py`)
+
+`StateGraph(CreatorAgentState)` 공통 상태 계약을 중심으로 **3개의 독립 LangGraph 그래프**를 컴파일해 각 에이전트(`node.py`)를 결합했습니다.
+
+```mermaid
+flowchart TD
+    State["CreatorAgentState (공통 공유 상태 · TypedDict)"]
+
+    subgraph G1["1. total_trend_graph — POST /api/trends"]
+        S1["START"] --> N1["total_trend_node (4종 실시간 신호 + LLM)"] --> E1["END"]
+    end
+
+    subgraph G2["2. youtube_trend_graph — POST /api/recommend"]
+        S2["START"] --> N2["youtube_trend_node (2-트랙 검색 + 4계층 오리지널 필터)"] --> E2["END"]
+    end
+
+    subgraph G3["3. analyze_graph — POST /api/analyze (SSE 실시간 스트리밍)"]
+        S3["START"] --> N3["analysis_node (병렬 전처리 + 초고밀도 키프레임 + 병렬 VLM)"]
+        N3 --> N4["risk_node (6대 리스크 진단 + 근거 키프레임 검증)"]
+        N4 --> E3["END"]
+    end
+
+    State -.-> G1
+    State -.-> G2
+    State -.-> G3
+
+    R1["FastAPI trends.py"] -->|"ainvoke()"| G1
+    R2["FastAPI recommend.py"] -->|"ainvoke()"| G2
+    R3["FastAPI analyze.py (SSE)"] -->|"세부 진행률 콜백 + State 공유 실행"| G3
+```
+
+| 그래프 / API | 노드 흐름 | 실제 API 호출 방식 | 전송 방식 |
 | :--- | :--- | :--- | :--- |
-| `total_trend_graph` | `POST /api/trends` | 실시간 4종 신호 수집 → 트렌드 주제 4개 도출 | JSON (150s 프록시) |
-| `discovery_graph` (`youtube_trend_graph`) | `POST /api/recommend` | 2-트랙 검색 + 4계층 오리지널 필터 → 레퍼런스 4개 | JSON (150s 프록시) |
-| `analyze_graph` | `POST /api/analyze` | `analysis_node` → `risk_node` 순차 실행 | **SSE 실시간 스트리밍** |
-| On-Demand API | `POST /api/titles`, `POST /api/shooting-script/pdf` | 추천 제목 3개 생성 / 리스크 반영 촬영 대본 PDF 렌더링 | JSON / `application/pdf` |
+| **`total_trend_graph`** (`POST /api/trends`) | `START → total_trend_node → END` | `trends.py`에서 `await total_trend_graph.ainvoke(...)` **직접 실행** | JSON (150s 프록시) |
+| **`youtube_trend_graph`** (`POST /api/recommend`) | `START → youtube_trend_node → END` | `recommend.py`에서 `await youtube_trend_graph.ainvoke(...)` **직접 실행** | JSON (150s 프록시) |
+| **`analyze_graph`** (`POST /api/analyze`) | `START → analysis_node → risk_node → END` | `workflow.py`에 그래프 컴파일 + `analyze.py` SSE 라우트에서 `CreatorAgentState` 계약을 공유하며 `run_analysis_agent(on_progress=...)` → `risk_node(state)`로 **세부 진행률 실시간 스트리밍** | **SSE 실시간 스트리밍** |
+| **On-Demand API** (`/api/titles`, `/api/shooting-script/pdf`) | `AnalysisReport` (+ `RiskReport`) → 제목 3개 / 촬영 대본 PDF | 사용자 요청 시 즉시 실행 | JSON / `application/pdf` |
+
+#### 왜 `Analysis` 내부는 ReAct(`create_react_agent`) 대신 병렬 실행을 택했는가? (발표 Q&A 포인트)
+- **초기 기획:** `Analysis Agent` 내부를 LangGraph `create_react_agent`로 6턴 직렬 툴콜링하는 구조로 설계
+- **실측 병목:** 자막 → 키프레임 → 댓글 → VLM을 LLM이 한 턴씩 직렬 호출하면서 **약 160초** 소요 + 진행률 세분화 불가
+- **최종 아키텍처 결정:**
+  1. **에이전트 간 협업 계약·그래프 경계**는 `LangGraph` (`CreatorAgentState`, `node.py`, `workflow.py`)로 통일해 팀원별 독립 개발·테스트·확장성을 확보
+  2. **에이전트 내부 전처리**는 결정론적 병렬 실행(`ThreadPoolExecutor`) + `on_progress` SSE 콜백으로 최적화해 **~160초 → ~42초(약 4배 단축)** 및 0.5초 단위 실시간 진행률 전송을 달성
+
+> **발표 한 줄 요약:** *"팀원별 에이전트를 `CreatorAgentState` 공통 상태와 `StateGraph` 노드로 결합해 **`/api/trends`·`/api/recommend`는 LangGraph `ainvoke`로 직접 실행**하고, **`/api/analyze`는 동일 상태·노드 계약을 유지하면서 실시간 세부 진행률(SSE)과 4배 속도 최적화를 위해 내부 병렬 스트리밍으로 오케스트레이션**했습니다."*
 
 ---
 
