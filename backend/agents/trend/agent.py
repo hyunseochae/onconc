@@ -541,8 +541,9 @@ def _rank_and_filter_with_llm(
     search_query: str,
     mode: str,
     max_results: int,
+    evaluated_ids_out: Optional[set[str]] = None,
 ) -> Optional[list[VideoCandidate]]:
-    """정량 품질 필터를 통과한 상위 15개 후보를 LLM으로 관련도·콘텐츠 완성도 평가 후 최종 랭킹합니다."""
+    """정량 품질 필터를 통과한 상위 12개 후보를 VLM/LLM으로 관련도·오리지널리티·완성도 평가 후 최종 랭킹합니다."""
     if not config.has_openai_key or not raw_videos:
         return None
 
@@ -556,7 +557,7 @@ def _rank_and_filter_with_llm(
                 config.llm_model,
                 api_key=config.openai_api_key,
                 temperature=0.1,
-                max_tokens=1300,
+                max_tokens=2000,
             ),
             timeout=50,
             max_retries=1,
@@ -564,20 +565,24 @@ def _rank_and_filter_with_llm(
 
         # LLM에 넘길 후보도 한 채널이 도배되지 않도록 사전 다양화 (최대 1개/채널 우선)
         pre_diverse = (
-            raw_videos[:12]
+            raw_videos[:14]
             if mode == "creator"
             else _select_diverse_by_channel(
                 raw_videos,
-                max_results=12,
+                max_results=14,
                 get_channel_key=lambda v: v.get("channel_id") or v.get("channel_name"),
                 allow_duplicates=False,
             )
         )
         target_gender = _extract_target_gender(category, user_topic)
-        # trending 모드(또는 성별 타겟 지정 시)에는 상위 8개 후보의 썸네일 이미지(detail="low")를 함께 넘겨
+        # trending 모드(또는 성별 타겟 지정 시)에는 상위 12개 후보의 썸네일 이미지(detail="low")를 함께 넘겨
         # 오리지널 크리에이터 여부(남의 영상 TTS 짜깁기 배제) 및 타겟 성별을 멀티모달 시각 검증
         use_visual_verify = (mode == "trending") or (target_gender in {"male", "female"})
-        eval_pool = pre_diverse[:8] if use_visual_verify else pre_diverse
+        eval_pool = pre_diverse[:12] if use_visual_verify else pre_diverse
+        if evaluated_ids_out is not None:
+            for v in eval_pool:
+                if v.get("video_id"):
+                    evaluated_ids_out.add(str(v["video_id"]))
         compact_videos = [
             {
                 "video_id": v["video_id"],
@@ -639,7 +644,7 @@ def _rank_and_filter_with_llm(
                         config.vlm_model,
                         api_key=config.openai_api_key,
                         temperature=0.1,
-                        max_tokens=1600,
+                        max_tokens=2000,
                     ),
                     timeout=50,
                     max_retries=1,
@@ -915,6 +920,7 @@ def _merge_unique_candidates(
     primary: list[VideoCandidate],
     secondary: list[VideoCandidate],
     max_results: int,
+    allow_duplicates: bool = False,
 ) -> list[VideoCandidate]:
     """1차·2차 검색에서 통과한 오리지널 후보들을 video_id 및 채널 중복 없이 병합합니다."""
     seen_ids = {c.video_id for c in primary}
@@ -927,7 +933,7 @@ def _merge_unique_candidates(
         combined,
         max_results=max_results,
         get_channel_key=lambda c: c.channel_name,
-        allow_duplicates=False,
+        allow_duplicates=allow_duplicates,
     )
 
 
@@ -991,31 +997,45 @@ def run_trend_agent(
 
     used_query = primary_query
     candidates: list[VideoCandidate] = []
+    evaluated_ids: set[str] = set()
 
-    def _run_ranking_pipeline(videos_in: list[dict[str, Any]], query_label: str) -> list[VideoCandidate]:
+    def _prepare_pool(videos_in: list[dict[str, Any]]) -> list[dict[str, Any]]:
         enriched = _enrich_quality_metrics(videos_in)
         gendered = _filter_by_target_gender(enriched, target_gender)
         original_pool = _filter_clipfarm_candidates(gendered, max_results=max_results, mode=mode)
-        quality_pool = _apply_quality_floor(original_pool, max_results=max_results)
+        return _apply_quality_floor(original_pool, max_results=max_results)
+
+    def _rank_pool(
+        pool_in: list[dict[str, Any]],
+        query_label: str,
+        limit: int,
+    ) -> list[VideoCandidate]:
+        unseen_pool = [v for v in pool_in if str(v.get("video_id") or "") not in evaluated_ids]
+        if not unseen_pool:
+            return []
 
         filtered = _rank_and_filter_with_llm(
-            raw_videos=quality_pool,
+            raw_videos=unseen_pool,
             category=category,
             benchmark_creator=benchmark_creator,
             user_topic=user_topic,
             search_query=query_label,
             mode=mode,
-            max_results=max_results,
+            max_results=limit,
+            evaluated_ids_out=evaluated_ids,
         )
         if filtered is not None:
             return filtered
 
         diverse_pool = _select_diverse_by_channel(
-            quality_pool,
-            max_results=max_results,
+            unseen_pool,
+            max_results=limit,
             get_channel_key=lambda v: v.get("channel_id") or v.get("channel_name"),
             allow_duplicates=(mode == "creator"),
         )
+        for v in diverse_pool:
+            if v.get("video_id"):
+                evaluated_ids.add(str(v["video_id"]))
         return [
             _to_candidate(
                 v,
@@ -1030,13 +1050,27 @@ def run_trend_agent(
         ]
 
     if raw_videos:
-        candidates = _run_ranking_pipeline(raw_videos, used_query)
+        primary_pool = _prepare_pool(raw_videos)
+        candidates = _rank_pool(primary_pool, used_query, limit=max_results)
 
-    # 4) 오리지널 필터 후 후보가 부족하면(< 3개) 크리에이터 친화 쿼리('리뷰/하울/브이로그/레시피' 등)로 1회 보강 검색 (trending 모드)
-    min_desired = min(max_results, 3)
-    if len(candidates) < min_desired and mode == "trending":
+        # 3-2) 1차 평가 풀(상위 12개)에서 필터 탈락으로 요청 개수(max_results)에 못 미치면
+        #      같은 1차 검색 결과의 남은 차순위 후보를 추가 평가해 API 호출 없이 부족분을 보충
+        if len(candidates) < max_results:
+            extra_primary = _rank_pool(primary_pool, used_query, limit=max_results - len(candidates))
+            if extra_primary:
+                candidates = _merge_unique_candidates(
+                    candidates,
+                    extra_primary,
+                    max_results=max_results,
+                    allow_duplicates=(mode == "creator"),
+                )
+
+    # 4) 요청 개수(max_results)에 못 미치면 크리에이터 친화 쿼리('리뷰/하울/브이로그/레시피' 등)로 보강 검색 (trending 모드)
+    creator_query_used: Optional[str] = None
+    if len(candidates) < max_results and mode == "trending":
         creator_query = _build_creator_friendly_query(category, user_topic, target_gender)
         if creator_query and creator_query != primary_query:
+            creator_query_used = creator_query
             ok_c, creator_videos = _search_candidates(
                 mode=mode,
                 category=category,
@@ -1048,20 +1082,21 @@ def run_trend_agent(
             )
             ok = ok or ok_c
             if creator_videos:
-                extra_candidates = _run_ranking_pipeline(creator_videos, creator_query)
+                creator_pool = _prepare_pool(creator_videos)
+                extra_candidates = _rank_pool(creator_pool, creator_query, limit=max_results - len(candidates))
                 if extra_candidates:
+                    was_empty = not candidates
                     candidates = _merge_unique_candidates(candidates, extra_candidates, max_results=max_results)
-                    if not used_query or len(candidates) == len(extra_candidates):
+                    if was_empty:
                         used_query = creator_query
 
-    # 5) 여전히 통과 영상이 0건이면 핵심 2단어로 축약해 1회 자동 재검색 (trending 모드)
-    if not candidates and mode == "trending":
+    # 5) 여전히 요청 개수(max_results)보다 적으면 핵심 2단어로 축약해 1회 자동 확장 보강 검색 (trending 모드)
+    if len(candidates) < max_results and mode == "trending":
         relaxed_query = _enforce_gender_query(
             build_clean_youtube_query(category, user_topic, max_tokens=2),
             target_gender,
         )
-        if relaxed_query and relaxed_query != primary_query:
-            used_query = relaxed_query
+        if relaxed_query and relaxed_query not in {primary_query, creator_query_used}:
             ok2, retry_videos = _search_candidates(
                 mode=mode,
                 category=category,
@@ -1073,7 +1108,13 @@ def run_trend_agent(
             )
             ok = ok or ok2
             if retry_videos:
-                candidates = _run_ranking_pipeline(retry_videos, relaxed_query)
+                retry_pool = _prepare_pool(retry_videos)
+                relaxed_candidates = _rank_pool(retry_pool, relaxed_query, limit=max_results - len(candidates))
+                if relaxed_candidates:
+                    was_empty = not candidates
+                    candidates = _merge_unique_candidates(candidates, relaxed_candidates, max_results=max_results)
+                    if was_empty:
+                        used_query = relaxed_query
 
     # 5) 일치 영상 없음 안내 (가짜 Mock 금지)
     if not candidates:

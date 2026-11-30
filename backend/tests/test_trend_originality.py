@@ -141,3 +141,68 @@ def test_build_creator_friendly_query_preserves_gender_and_adds_creator_suffix()
 
     q_it = _build_creator_friendly_query("IT·테크 리뷰", "아이폰 17", None)
     assert "솔직 리뷰" in q_it
+
+    q_game = _build_creator_friendly_query("게임", "신작", None)
+    assert "플레이 리뷰" in q_game
+
+
+def test_run_trend_agent_fills_shortfall_up_to_requested_max_results() -> None:
+    from backend.agents.trend.agent import run_trend_agent
+    from backend.schemas.discovery import VideoCandidate
+
+    def _raw(vid: str, ch: str) -> dict:
+        return {
+            "video_id": vid,
+            "url": f"https://www.youtube.com/watch?v={vid}",
+            "title": f"직접 리뷰 {vid}",
+            "channel_id": f"cid_{ch}",
+            "channel_name": ch,
+            "view_count": 120_000,
+            "like_count": 4_200,
+            "comment_count": 150,
+            "duration_seconds": 45,
+            "published_at": "2026-11-20T09:00:00Z",
+            "description": "직접 사용 리뷰",
+        }
+
+    def _cand(vid: str, ch: str) -> VideoCandidate:
+        return VideoCandidate(
+            video_id=vid,
+            url=f"https://www.youtube.com/watch?v={vid}",
+            title=f"직접 리뷰 {vid}",
+            channel_name=ch,
+            quality_score=85,
+            reason="오리지널 크리에이터 리뷰",
+            trend_keywords=["리뷰"],
+        )
+
+    search_calls: list[str] = []
+
+    def fake_search(**kwargs):
+        q = kwargs["query"]
+        search_calls.append(q)
+        if len(search_calls) == 1:
+            return True, [_raw(f"v{i}", f"ch{i}") for i in range(1, 4)]
+        return True, [_raw(f"v{i}", f"ch{i}") for i in range(4, 7)]
+
+    def fake_rank(raw_videos, *, evaluated_ids_out=None, max_results=5, **_kwargs):
+        if evaluated_ids_out is not None:
+            for v in raw_videos:
+                evaluated_ids_out.add(v["video_id"])
+        return [_cand(v["video_id"], v["channel_name"]) for v in raw_videos[:max_results]]
+
+    with patch.object(GraphConfig, "has_youtube_key", new_callable=PropertyMock, return_value=True), patch(
+        "backend.agents.trend.agent._search_candidates", side_effect=fake_search
+    ), patch("backend.agents.trend.agent.fetch_channel_metadata", return_value={}), patch(
+        "backend.agents.trend.agent._rank_and_filter_with_llm", side_effect=fake_rank
+    ):
+        resp = run_trend_agent(
+            category="IT 리뷰",
+            user_topic="아이폰 꿀팁",
+            max_results=5,
+            video_format="shorts",
+        )
+
+    assert len(resp.videos) == 5
+    assert len(search_calls) == 2
+    assert len({v.video_id for v in resp.videos}) == 5
