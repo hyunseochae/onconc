@@ -73,3 +73,17 @@ def test_select_sample_timestamps_preserves_hook_and_respects_max() -> None:
     selected = media_pipeline._select_sample_timestamps(scenes, duration_sec=300.0, max_keyframes=12)
     assert len(selected) <= 12
     assert any(t <= 15.0 for t in selected)
+
+
+def test_compute_adaptive_keyframe_count_scales_with_duration() -> None:
+    assert media_pipeline.compute_adaptive_keyframe_count(30.0) == 12
+    assert media_pipeline.compute_adaptive_keyframe_count(60.0) == 24
+    assert media_pipeline.compute_adaptive_keyframe_count(300.0) == 60
+    assert media_pipeline.compute_adaptive_keyframe_count(600.0) == 120
+    assert media_pipeline.compute_adaptive_keyframe_count(1200.0) == 180
+    assert media_pipeline.compute_adaptive_keyframe_count(2400.0) == 180
+
+    # 10분 영상에서 장면전환이 적어도 120장 균등 추출 보장
+    selected_10m = media_pipeline._select_sample_timestamps([10.0, 200.0], duration_sec=600.0, max_keyframes=120)
+    assert len(selected_10m) == 120
+    assert selected_10m[-1] >= 599.0

@@ -150,6 +150,7 @@ export interface AnalysisReport {
   potential_risk_hints: PotentialRiskHint[];
   keyframes: KeyframeMeta[];
   vlm_calls_used: number;
+  vlm_calls_budget?: number;
 }
 
 export interface TranscriptSegment {

@@ -82,7 +82,7 @@ def analyze_keyframes_with_vlm(
         from openai import OpenAI
         from backend.graph.config import is_reasoning_family_model, uses_max_completion_tokens
 
-        client = OpenAI(api_key=config.openai_api_key)
+        client = OpenAI(api_key=config.openai_api_key, timeout=45.0)
         candidate_models = [config.vlm_model]
         if config.llm_model != config.vlm_model:
             candidate_models.append(config.llm_model)

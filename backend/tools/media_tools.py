@@ -5,7 +5,7 @@ Pass-by-Reference 원칙: 이미지 바이너리나 Base64를 절대 반환하�
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
 from langchain_core.tools import tool
 
@@ -32,9 +32,9 @@ def fetch_transcript_tool(video_url: str) -> dict[str, Any]:
         result = fetch_transcript(video_url)
         segments = result.get("segments", [])
         # 긴 영상도 시작~중반~종료까지 전체 구간이 빠지지 않도록 균등 샘플링
-        if len(segments) > 120:
-            step = (len(segments) - 1) / 119.0
-            sampled_segments = [segments[int(round(i * step))] for i in range(120)]
+        if len(segments) > 240:
+            step = (len(segments) - 1) / 239.0
+            sampled_segments = [segments[int(round(i * step))] for i in range(240)]
         else:
             sampled_segments = segments
 
@@ -47,15 +47,15 @@ def fetch_transcript_tool(video_url: str) -> dict[str, Any]:
             for seg in sampled_segments
         ]
         full_text = str(result.get("full_text", ""))
-        if len(full_text) > 6000:
-            # 초반 2200자 + 중반 1800자 + 후반/결말 2000자로 전체 흐름 유지
+        if len(full_text) > 15000:
+            # 초반 5500자 + 중반 4500자 + 후반/결말 5000자로 장편 전체 흐름 유지
             mid_pos = len(full_text) // 2
             transcript_preview = (
-                full_text[:2200]
+                full_text[:5500]
                 + "\n...[중간 구간]...\n"
-                + full_text[max(2200, mid_pos - 900) : mid_pos + 900]
+                + full_text[max(5500, mid_pos - 2250) : mid_pos + 2250]
                 + "\n...[후반·결말 구간]...\n"
-                + full_text[-2000:]
+                + full_text[-5000:]
             )
         else:
             transcript_preview = full_text
@@ -69,7 +69,7 @@ def fetch_transcript_tool(video_url: str) -> dict[str, Any]:
             "segments": compact_segments,
             "transcript_preview": transcript_preview,
             "full_text": full_text,
-            "truncated": len(full_text) > 6000,
+            "truncated": len(full_text) > 15000,
         }
     except (ValueError, MediaPipelineError, STTServiceError) as exc:
         return {
@@ -86,10 +86,10 @@ def fetch_transcript_tool(video_url: str) -> dict[str, Any]:
 
 
 @tool
-def extract_keyframes_tool(video_url: str, max_keyframes: int = 24) -> dict[str, Any]:
-    """영상을 저해상도로 처리해 장면 전환 키프레임을 추출하고, 경량 메타데이터(image_url + 타임스탬프)만 반환합니다."""
+def extract_keyframes_tool(video_url: str, max_keyframes: Optional[int] = None) -> dict[str, Any]:
+    """영상을 저해상도로 처리해 영상 길이에 비례한 초고밀도 키프레임을 추출하고, 경량 메타데이터(image_url + 타임스탬프)만 반환합니다."""
     try:
-        capped = max(4, min(max_keyframes, config.max_keyframes))
+        capped = max(4, min(max_keyframes, config.max_keyframes)) if max_keyframes is not None else None
         result = extract_keyframes(video_url, max_keyframes=capped)
         return {
             "ok": True,

@@ -215,6 +215,22 @@ def _detect_scene_timestamps(video_path: Path) -> list[float]:
         return []
 
 
+def compute_adaptive_keyframe_count(duration_sec: float, hard_cap: Optional[int] = None) -> int:
+    """초고밀도 적응형 키프레임 수 계산 (약 5초당 1장 기준: 숏츠 최대 24장, 10분 120장, 15분+ 최대 180장)."""
+    cap = hard_cap if hard_cap is not None else config.max_keyframes
+    dur = max(1.0, float(duration_sec or 0.0))
+    if dur <= 60.0:
+        # 숏츠: 약 2.5초당 1장 (최소 12장 ~ 최대 24장)
+        target = max(12, min(24, int(round(dur / 2.5))))
+    elif dur <= 180.0:
+        # 1~3분: 최소 24장 ~ 약 5초당 1장 (최대 36장)
+        target = max(24, int(round(dur / 5.0)))
+    else:
+        # 롱폼(3분 초과): 약 5초당 1장 기준 (10분=120장, 15분+=최대 180장)
+        target = int(round(dur / 5.0))
+    return max(8, min(target, cap))
+
+
 def _select_sample_timestamps(
     scene_timestamps: list[float],
     duration_sec: float,
@@ -227,11 +243,8 @@ def _select_sample_timestamps(
     end_anchor = round(max(0.5, duration_sec - 0.8), 2)
     hook_cutoff = min(15.0, duration_sec * 0.25)
 
-    # 1) 초반 훅 + 종료 직전 앵커 + 균등 커버리지 포인트 보장
-    if not scene_timestamps:
-        uniform_count = max(6, max_keyframes)
-    else:
-        uniform_count = min(max_keyframes, max(6, min(12, int(duration_sec // 5) + 2)))
+    # 1) 초반 훅 + 종료 직전 앵커 + 전구간 균등 커버리지 포인트 보장 (항상 max_keyframes만큼 균등 기반 확보)
+    uniform_count = max(6, max_keyframes)
     uniform_points = [
         round(min(end_anchor, (duration_sec * i) / max(uniform_count - 1, 1)), 2)
         for i in range(uniform_count)
@@ -246,11 +259,11 @@ def _select_sample_timestamps(
     if len(candidates) <= max_keyframes:
         return candidates
 
-    # 초반 훅 구간에 프레임이 몰리지 않도록 최대 4장까지만 배정하고 나머지는 끝까지 균등 분배
+    # 초반 훅 구간에 프레임이 과도하게 몰리지 않도록 상한을 두고 나머지는 끝까지 균등 분배
     hook_candidates = [t for t in candidates if t <= hook_cutoff]
     rest_candidates = [t for t in candidates if t > hook_cutoff]
 
-    hook_slots = min(4, max(2, max_keyframes // 4))
+    hook_slots = min(6, max(2, max_keyframes // 6))
     if len(hook_candidates) > hook_slots:
         step = (len(hook_candidates) - 1) / max(hook_slots - 1, 1)
         hook_selected = [hook_candidates[int(round(i * step))] for i in range(hook_slots)]
@@ -268,7 +281,7 @@ def _select_sample_timestamps(
     return sorted(set(hook_selected + sampled_rest))
 
 
-KEYFRAME_CACHE_VERSION = 2
+KEYFRAME_CACHE_VERSION = 3
 
 
 def extract_keyframes(
@@ -276,9 +289,9 @@ def extract_keyframes(
     max_keyframes: Optional[int] = None,
     use_cache: bool = True,
 ) -> dict[str, Any]:
-    """저해상도 다운로드 -> PySceneDetect/OpenCV 키프레임 추출·리사이징 -> 임시 mp4 즉시 삭제."""
+    """저해상도 다운로드 -> 길이 비례 초고밀도 키프레임 추출·리사이징 -> 임시 mp4 즉시 삭제."""
     video_id = extract_video_id(video_url)
-    target_max = max_keyframes or config.max_keyframes
+    explicit_max = min(max_keyframes, config.max_keyframes) if max_keyframes is not None else None
 
     if use_cache:
         cached = load_json_cache(video_id, "keyframes.json")
@@ -315,6 +328,12 @@ def extract_keyframes(
             cv_duration = (frame_count / fps) if (fps > 0 and frame_count > 0) else 0.0
             meta_duration = float(meta.get("duration") or 0.0)
             duration_sec = meta_duration if meta_duration > 0 else cv_duration
+
+            target_max = (
+                explicit_max
+                if explicit_max is not None
+                else compute_adaptive_keyframe_count(duration_sec, hard_cap=config.max_keyframes)
+            )
 
             # 15분 이하 영상은 PySceneDetect 장면전환 탐지, 15분 초과 장편 영상은 고속 전구간 균등 시크로 수 초 내 완료
             scene_timestamps = _detect_scene_timestamps(video_path) if duration_sec <= 900.0 else []

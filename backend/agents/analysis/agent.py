@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import contextvars
 import json
 import logging
+import math
 import re
 from typing import Any, Callable, Optional
 
@@ -185,6 +186,7 @@ def _build_fallback_report(
     keyframes: list[KeyframeMeta],
     comments_res: Optional[dict[str, Any]],
     vlm_calls_used: int,
+    vlm_calls_budget: int = 2,
     visual_notes_text: str = "",
 ) -> AnalysisReport:
     """OpenAI 키 미설정 또는 LLM 오류 시 수집된 실제 전처리 결과로 AnalysisReport를 구성합니다."""
@@ -339,10 +341,11 @@ def _build_fallback_report(
         potential_risk_hints=risk_hints,
         keyframes=keyframes,
         vlm_calls_used=min(vlm_calls_used, config.max_vlm_calls),
+        vlm_calls_budget=max(1, min(vlm_calls_budget, config.max_vlm_calls)),
     )
 
 
-VLM_CACHE_VERSION = 2
+VLM_CACHE_VERSION = 3
 
 
 def _sample_evenly(items: list[KeyframeMeta], max_count: int) -> list[KeyframeMeta]:
@@ -358,10 +361,14 @@ def _sample_evenly(items: list[KeyframeMeta], max_count: int) -> list[KeyframeMe
 def _run_parallel_vlm_analysis(
     video_id: str,
     keyframes: list[KeyframeMeta],
-) -> tuple[list[dict[str, Any]], int]:
-    """영상 처음부터 끝(100%)까지 전체 타임라인을 커버하도록 최대 2회 VLM 분석을 실행합니다."""
+) -> tuple[list[dict[str, Any]], int, int]:
+    """추출된 전체 키프레임을 1회 최대 15장씩 시간순 청크로 분할해 병렬 VLM 전량 분석합니다 (최대 12회=180장)."""
     if not keyframes or not config.has_openai_key:
-        return [], 0
+        return [], 0, 1
+
+    batch_size = max(1, config.max_vlm_images_per_call)
+    max_calls = max(1, config.max_vlm_calls)
+    num_chunks = max(1, min(max_calls, math.ceil(len(keyframes) / float(batch_size))))
 
     cached_vlm = load_json_cache(video_id, "vlm_analysis.json")
     if (
@@ -369,14 +376,15 @@ def _run_parallel_vlm_analysis(
         and cached_vlm.get("cache_version") == VLM_CACHE_VERSION
         and cached_vlm.get("results")
     ):
-        return cached_vlm["results"], int(cached_vlm.get("vlm_calls_used", len(cached_vlm["results"])))
+        cached_used = int(cached_vlm.get("vlm_calls_used", len(cached_vlm["results"])))
+        cached_budget = int(cached_vlm.get("vlm_calls_budget", max(num_chunks, cached_used)))
+        return cached_vlm["results"], cached_used, cached_budget
 
     max_ts = max(kf.timestamp_sec for kf in keyframes)
     tasks: list[dict[str, Any]] = []
 
-    if max_ts <= 90.0 or len(keyframes) <= 10:
-        # 짧은 영상도 첫 프레임(0%) ~ 마지막 프레임(100%)까지 전 구간에서 최대 10장 균등 선택
-        chosen = _sample_evenly(keyframes, 10)
+    if num_chunks == 1:
+        chosen = _sample_evenly(keyframes, batch_size)
         tasks.append(
             {
                 "video_id_or_url": video_id,
@@ -384,48 +392,52 @@ def _run_parallel_vlm_analysis(
                 "end_sec": chosen[-1].timestamp_sec + 0.5,
                 "focus_question": (
                     f"0초부터 끝({max_ts:.1f}초)까지 전체 영상의 초반 훅, 중반 전개, 결말/마무리 연출과 "
-                    "제품/브랜드 노출(뒷광고), 타인 얼굴(초상권), 저작권·과장·안전 리스크를 "
+                    "화면 자막, 제품/브랜드 노출(뒷광고), 타인 얼굴(초상권), 저작권·과장·안전 리스크를 "
                     "타임스탬프와 frame_id 기준으로 전 구간 빠짐없이 요약하세요."
                 ),
                 "frame_ids": [kf.frame_id for kf in chosen],
             }
         )
     else:
-        # 긴 영상: 1회차=전반부(0~50%), 2회차=후반부(50~100%, 결말 포함)로 전 구간 완전 커버
-        mid_idx = max(1, len(keyframes) // 2)
-        first_half = _sample_evenly(keyframes[:mid_idx], 8)
-        second_half = _sample_evenly(keyframes[mid_idx:], 8)
+        # 전체 키프레임을 num_chunks개 시간순 구간으로 균등 분할해 100% 커버
+        total_kfs = len(keyframes)
+        for chunk_idx in range(num_chunks):
+            start_i = int(round(chunk_idx * total_kfs / float(num_chunks)))
+            end_i = int(round((chunk_idx + 1) * total_kfs / float(num_chunks)))
+            slice_kfs = keyframes[start_i:end_i]
+            if not slice_kfs:
+                continue
+            chosen = _sample_evenly(slice_kfs, batch_size)
+            seg_start = format_timestamp(chosen[0].timestamp_sec)
+            seg_end = format_timestamp(chosen[-1].timestamp_sec)
+            if chunk_idx == 0:
+                role_hint = "영상 초반부(훅~초기 전개)의 시선 고정 장치, 화면 자막, 편집 스타일"
+            elif chunk_idx == num_chunks - 1:
+                role_hint = "영상 후반~결말부의 핵심 정리, CTA/마무리 연출, 화면 자막"
+            else:
+                role_hint = f"영상 중반 {chunk_idx + 1}/{num_chunks} 구간의 핵심 장면 전환, 소개 제품/포인트, 화면 자막"
 
-        tasks.append(
-            {
-                "video_id_or_url": video_id,
-                "start_sec": first_half[0].timestamp_sec,
-                "end_sec": first_half[-1].timestamp_sec + 0.5,
-                "focus_question": "영상 전반부(초반 훅~중반)의 시선 고정 장치, 자막/편집 스타일, 잠재 리스크 요소를 타임스탬프와 함께 요약하세요.",
-                "frame_ids": [kf.frame_id for kf in first_half],
-            }
-        )
-        if second_half:
             tasks.append(
                 {
                     "video_id_or_url": video_id,
-                    "start_sec": second_half[0].timestamp_sec,
-                    "end_sec": second_half[-1].timestamp_sec + 0.5,
+                    "start_sec": chosen[0].timestamp_sec,
+                    "end_sec": chosen[-1].timestamp_sec + 0.5,
                     "focus_question": (
-                        "영상 후반부(중반~결말/마무리)의 전개, 결론/CTA 연출, 제품/브랜드 노출(뒷광고), "
-                        "타인 얼굴(초상권), 저작권·과장·안전 리스크를 타임스탬프와 함께 요약하세요."
+                        f"[{seg_start}~{seg_end}] {role_hint} 및 제품/브랜드 노출(뒷광고), "
+                        "타인 얼굴(초상권), 저작권·과장·안전 리스크를 타임스탬프와 함께 간결하게 요약하세요."
                     ),
-                    "frame_ids": [kf.frame_id for kf in second_half],
+                    "frame_ids": [kf.frame_id for kf in chosen],
                 }
             )
 
+    planned_budget = max(1, len(tasks))
     results: list[dict[str, Any]] = []
     if len(tasks) == 1:
         res = analyze_visual_segments_tool.invoke(tasks[0])
         if res.get("ok"):
             results.append(res)
     else:
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with ThreadPoolExecutor(max_workers=min(4, len(tasks))) as pool:
             futures = [
                 pool.submit(contextvars.copy_context().run, analyze_visual_segments_tool.invoke, task)
                 for task in tasks
@@ -444,10 +456,11 @@ def _run_parallel_vlm_analysis(
                 "cache_version": VLM_CACHE_VERSION,
                 "video_id": video_id,
                 "vlm_calls_used": calls_used,
+                "vlm_calls_budget": planned_budget,
                 "results": results,
             },
         )
-    return results, calls_used
+    return results, calls_used, planned_budget
 
 
 def run_analysis_agent(
@@ -517,10 +530,10 @@ def run_analysis_agent(
     if on_progress:
         on_progress(
             32,
-            f"Analysis Agent: 키프레임 {len(keyframes)}장 확보 완료 → 핵심 구간 VLM 시각 분석 중...",
+            f"Analysis Agent: 초고밀도 키프레임 {len(keyframes)}장 확보 완료 → 전 구간 병렬 VLM 시각 분석 중...",
         )
 
-    vlm_results, vlm_calls = _run_parallel_vlm_analysis(video_id, keyframes)
+    vlm_results, vlm_calls, vlm_budget = _run_parallel_vlm_analysis(video_id, keyframes)
 
     if on_progress:
         on_progress(44, "Analysis Agent: 멀티모달 분석 리포트를 구조화 중입니다...")
@@ -557,7 +570,7 @@ def run_analysis_agent(
             "transcript_segments_full_timeline": (
                 transcript_res.get("segments", []) if transcript_res.get("ok") else []
             ),
-            "transcript_full_text": raw_full_text[:6000],
+            "transcript_full_text": raw_full_text[:18000],
             "top_comments": compact_comments,
             # 처음(0%)부터 끝(100%)까지 추출된 전체 키프레임을 모두 전달
             "available_keyframes": [
@@ -575,7 +588,9 @@ def run_analysis_agent(
         }
 
         section_guide = (
-            "6~8개" if full_duration_sec >= 480 else ("5~7개" if full_duration_sec >= 120 else "4~6개")
+            "8~12개"
+            if full_duration_sec >= 900
+            else ("7~10개" if full_duration_sec >= 480 else ("5~7개" if full_duration_sec >= 120 else "4~6개"))
         )
         human_prompt = (
             f"영상 전체 길이(00:00 ~ {format_timestamp(full_duration_sec)}, 총 {round(full_duration_sec, 1)}초)를 끝까지 반영해 "
@@ -674,6 +689,7 @@ def run_analysis_agent(
                 potential_risk_hints=llm_out.potential_risk_hints,
                 keyframes=keyframes,
                 vlm_calls_used=min(vlm_calls, config.max_vlm_calls),
+                vlm_calls_budget=max(1, min(vlm_budget, config.max_vlm_calls)),
             )
 
     visual_notes = "\n".join(str(r.get("visual_analysis", "")) for r in vlm_results)
@@ -683,5 +699,6 @@ def run_analysis_agent(
         keyframes=keyframes,
         comments_res=comments_res,
         vlm_calls_used=vlm_calls,
+        vlm_calls_budget=vlm_budget,
         visual_notes_text=visual_notes,
     )

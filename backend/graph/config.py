@@ -27,12 +27,12 @@ class GraphConfig:
 
     recursion_limit: int = 25
     max_video_duration_sec: int = 3600  # 60분까지 지원
-    max_keyframes: int = 24
+    max_keyframes: int = 180
     keyframe_max_width: int = 768
 
-    # 아키텍처 필수 제약 조건: VLM 최대 2회, 1회당 최대 10장, detail="low"
-    max_vlm_calls: int = 2
-    max_vlm_images_per_call: int = 10
+    # 초고밀도 적응형 VLM 병렬 예산: 1회 최대 15장(detail="low"), 영상 길이에 따라 최대 12회(최대 180장 전량 분석)
+    max_vlm_calls: int = 12
+    max_vlm_images_per_call: int = 15
     vlm_image_detail: str = "low"
 
     max_concurrent_jobs: int = 2
@@ -93,10 +93,10 @@ def load_config() -> GraphConfig:
         stt_model=os.getenv("ONCONC_STT_MODEL", "whisper-1"),
         recursion_limit=int(os.getenv("ONCONC_RECURSION_LIMIT", "25")),
         max_video_duration_sec=int(os.getenv("ONCONC_MAX_VIDEO_DURATION_SEC", "3600")),
-        max_keyframes=int(os.getenv("ONCONC_MAX_KEYFRAMES", "24")),
+        max_keyframes=int(os.getenv("ONCONC_MAX_KEYFRAMES", "180")),
         keyframe_max_width=int(os.getenv("ONCONC_KEYFRAME_MAX_WIDTH", "768")),
-        max_vlm_calls=min(int(os.getenv("ONCONC_MAX_VLM_CALLS", "2")), 2),
-        max_vlm_images_per_call=min(int(os.getenv("ONCONC_MAX_VLM_IMAGES_PER_CALL", "10")), 10),
+        max_vlm_calls=min(int(os.getenv("ONCONC_MAX_VLM_CALLS", "12")), 12),
+        max_vlm_images_per_call=min(int(os.getenv("ONCONC_MAX_VLM_IMAGES_PER_CALL", "15")), 20),
         max_concurrent_jobs=int(os.getenv("ONCONC_MAX_CONCURRENT_JOBS", "2")),
         max_top_comments=int(os.getenv("ONCONC_MAX_TOP_COMMENTS", "30")),
     )

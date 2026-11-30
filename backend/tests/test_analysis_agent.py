@@ -25,7 +25,7 @@ def test_vlm_budget_enforces_max_two_calls_and_ten_images(
     frames_dir = storage.get_frames_dir(video_id)
 
     keyframes = []
-    for i in range(1, 16):
+    for i in range(1, 22):
         fname = f"frame_{i:03d}.jpg"
         (frames_dir / fname).write_bytes(b"\xff\xd8\xff\xd9")
         keyframes.append(
@@ -54,21 +54,20 @@ def test_vlm_budget_enforces_max_two_calls_and_ten_images(
     monkeypatch.setattr(vision_tools, "analyze_keyframes_with_vlm", _fake_vlm)
     vision_tools.reset_vlm_budget()
 
-    res1 = vision_tools.analyze_visual_segments_tool.invoke(
-        {"video_id_or_url": video_id, "start_sec": 0, "end_sec": 30, "focus_question": "초반 훅 분석"}
-    )
-    res2 = vision_tools.analyze_visual_segments_tool.invoke(
-        {"video_id_or_url": video_id, "start_sec": 10, "end_sec": 30, "focus_question": "중반 리스크 분석"}
-    )
-    res3 = vision_tools.analyze_visual_segments_tool.invoke(
-        {"video_id_or_url": video_id, "start_sec": 20, "end_sec": 30, "focus_question": "3회차 차단 테스트"}
-    )
+    max_calls = vision_tools.config.max_vlm_calls
+    max_imgs = vision_tools.config.max_vlm_images_per_call
+    for idx in range(max_calls):
+        res = vision_tools.analyze_visual_segments_tool.invoke(
+            {"video_id_or_url": video_id, "start_sec": 0, "end_sec": 50, "focus_question": f"구간 {idx + 1} 분석"}
+        )
+        assert res["ok"] is True
 
-    assert res1["ok"] is True
-    assert res2["ok"] is True
-    assert res3["ok"] is False
-    assert "최대 2회" in res3["error"]
-    assert all(c <= 10 for c in captured_counts)
+    overflow = vision_tools.analyze_visual_segments_tool.invoke(
+        {"video_id_or_url": video_id, "start_sec": 0, "end_sec": 50, "focus_question": "예산 초과 차단 테스트"}
+    )
+    assert overflow["ok"] is False
+    assert f"최대 {max_calls}회" in overflow["error"]
+    assert all(c <= max_imgs for c in captured_counts)
 
 
 def test_media_tool_returns_structured_error_instead_of_raising(

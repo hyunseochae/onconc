@@ -108,7 +108,8 @@ class AnalysisReport(BaseModel):
     audience_reaction_summary: str = Field(default="", description="인기 댓글 기반 시청자 반응 요약")
     potential_risk_hints: list[PotentialRiskHint] = Field(default_factory=list)
     keyframes: list[KeyframeMeta] = Field(default_factory=list)
-    vlm_calls_used: int = Field(default=0, ge=0, le=2)
+    vlm_calls_used: int = Field(default=0, ge=0, le=12)
+    vlm_calls_budget: int = Field(default=2, ge=1, le=12)
 
 
 class AnalyzeRequest(BaseModel):
