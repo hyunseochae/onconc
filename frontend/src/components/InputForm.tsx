@@ -139,7 +139,7 @@ export function InputForm({
       : !hasCategory
         ? "콘텐츠 카테고리를 선택하거나 입력해 주세요."
         : !isTrendPath && !hasTopicOrCreator
-          ? "벤치마킹하고 싶은 주제 또는 크리에이터 채널명을 입력해 주세요."
+          ? "내 콘텐츠 주제 또는 벤치마킹 크리에이터 중 하나 이상을 입력해 주세요."
           : null;
 
   return (
@@ -288,7 +288,9 @@ export function InputForm({
             <div className="field">
               <div className="field-label-row">
                 <label htmlFor="topic">내 콘텐츠 주제</label>
-                <span className="field-tag required">필수 (또는 크리에이터)</span>
+                <span className={`field-tag ${benchmarkCreator.trim() ? "" : "required"}`}>
+                  {benchmarkCreator.trim() ? "선택" : "필수"}
+                </span>
               </div>
               <input
                 id="topic"
@@ -304,14 +306,14 @@ export function InputForm({
             <div className="field">
               <div className="field-label-row">
                 <label htmlFor="creator">벤치마킹 크리에이터</label>
-                <span className="field-tag">선택 · 특정 채널이 있다면 입력</span>
+                <span className="field-tag">선택</span>
               </div>
               <input
                 id="creator"
                 type="text"
                 value={benchmarkCreator}
                 onChange={(e) => onBenchmarkCreatorChange(e.target.value)}
-                placeholder="비워두면 주제 기반 고성과 오리지널 영상 추천"
+                placeholder="특정 채널명이 있다면 입력 (비워두면 주제 기반 추천)"
               />
             </div>
           )}
