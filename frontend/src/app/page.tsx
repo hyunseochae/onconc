@@ -43,8 +43,8 @@ export default function HomePage() {
   const [entryPath, setEntryPath] = useState<EntryPath | null>(null);
   const [currentStep, setCurrentStep] = useState<WizardStep>("start");
 
-  // 입력부 상태(초기 진입 및 새 기획 시작 모두 미선택 상태)
-  const [videoFormat, setVideoFormat] = useState<VideoFormat | null>(null);
+  // 입력부 상태(제작 포맷은 Short-form 기본 선택, 나머지는 미선택 초기화)
+  const [videoFormat, setVideoFormat] = useState<VideoFormat | null>("shorts");
   const [categoryInput, setCategoryInput] = useState("");
   const [targetGender, setTargetGender] = useState<TargetGender>("all");
   const [benchmarkCreatorInput, setBenchmarkCreatorInput] = useState("");
@@ -87,7 +87,7 @@ export default function HomePage() {
   const handleStartNewPlan = () => {
     abortRef.current?.abort();
     setEntryPath(null);
-    setVideoFormat(null);
+    setVideoFormat("shorts");
     setCategoryInput("");
     setTargetGender("all");
     setBenchmarkCreatorInput("");
