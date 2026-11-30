@@ -85,6 +85,22 @@ flowchart LR
 | **사용 모델** | `gpt-6-luna` (Structured Output: `_LLMTotalTrendOutput`) |
 | **결과값 (`TotalTrendResponse`)** | - `overall_trend_brief`: 최근 14~30일 카테고리 흐름 1~2문장 요약<br>- `trends[]` (4개, 2×2 카드): `keyword`(화면 주제), `search_query`(YouTube 검색용 2~4단어), `summary`(트렌드 배경), `suggested_angle`(촬영 기획 각도), `heat_score`(추정 화제성), `evidences[]`(접기/펼치기 실시간 근거 링크) |
 
+#### 외부 데이터 4종 수집·참조 상세 메커니즘 (발표 Q&A 대비)
+웹 크롤링·브라우저 자동화 대신 **공식 REST API 2종 + 공개 RSS(XML) 피드 2종**을 `httpx` + `ThreadPoolExecutor(max_workers=4)`로 동시 병렬 수집합니다. (소스별 타임아웃·오류 발생 시 `_safe()` 래퍼가 격리해 나머지 정상 소스로 중단 없이 진행)
+
+| 소스 | 호출 엔드포인트 / 방식 | 카테고리 정밀 필터 | 추출 필드 |
+| :--- | :--- | :--- | :--- |
+| **① YouTube 최근 30일** (`youtube_recent`) | YouTube Data API v3 `GET /search` + `/videos` | `publishedAfter=30d`, `regionCode=KR`, `relevanceLanguage=ko`, 중분류+성별 조합 또는 도메인 쿼리 2개 병렬·교차 병합 | 제목, 채널명, URL, 조회수, 업로드 경과일 (최대 10건) |
+| **② 한국 YouTube 인기 차트** (`youtube_popular`) | YouTube Data API v3 `GET /videos?chart=mostPopular` | `regionCode=KR` + 카테고리 공식 `videoCategoryId` 지정 (전용 ID 없는 카테고리는 타 분야 잡음 방지를 위해 스킵) | 제목, 채널명, URL, 조회수, 업로드 경과일 (최대 8건) |
+| **③ Google News 최근 14일** (`google_news`) | 공개 RSS `news.google.com/rss/search?q={쿼리}+when:14d&hl=ko&gl=KR&ceid=KR:ko` (API 키 불필요) | 카테고리 전용 `news_query`(+ 선택 중분류) + `when:14d` 필터 후 `xml.etree.ElementTree`로 `<item>` 파싱 | 기사 제목, 원문 URL, 발행일 (최대 8건) |
+| **④ Google Trends KR 급상승** (`google_trends`) | 공개 RSS `trends.google.com/trending/rss?geo=KR` (API 키 불필요) | 상위 20개 실시간 급상승 검색어 중 카테고리 `match_tokens`(+ 중분류 토큰) 일치 항목만 필터링 | 급상승 키워드, 연관 뉴스 제목·URL, `ht:approx_traffic` (최대 6건) |
+
+- **LLM 참조 및 할루시네이션 차단 절차:**
+  1. 4종 소스 결과를 URL 기준으로 중복 제거한 뒤 고유 번호표 **`S1, S2, S3 ...`**(`signal_id`)를 부여합니다.
+  2. LLM(`gpt-6-luna`)에는 **URL을 제외한 경량 메타데이터(`signal_id`, `source_type`, `title`, `metric`)만 전달**해 토큰을 절감하고 가짜 링크 생성을 원천 차단합니다.
+  3. LLM은 반복 등장·고조회수·최신 트래픽 패턴을 묶어 트렌드 주제 4개와 근거 ID 목록(`evidence_ids`, 예: `["S1", "S7", "S14"]`)을 반환합니다.
+  4. Python 후처리에서 `evidence_ids`를 원본 `signal_map`과 **1:1 역매핑**해 실제 클릭 가능한 원본 링크·제목·지표를 UI 카드에 그대로 노출합니다.
+
 ---
 
 ### 4-2. YouTube Trend Agent (고성과 오리지널 레퍼런스 영상 선별)
