@@ -46,14 +46,14 @@ interface InputFormProps {
   onBenchmarkCreatorChange: (value: string) => void;
   userTopic: string;
   onUserTopicChange: (value: string) => void;
-  maxResults: number;
-  onMaxResultsChange: (value: number) => void;
   externalTopic?: string | null;
   selectedTrend?: string | null;
   selectedSearchQuery?: string | null;
   onDiscoverTrends: (request: TotalTrendRequest) => void;
   onSubmit: (request: RecommendRequest) => void;
 }
+
+const FIXED_MAX_RESULTS = 4;
 
 export function InputForm({
   entryPath,
@@ -70,8 +70,6 @@ export function InputForm({
   onBenchmarkCreatorChange,
   userTopic,
   onUserTopicChange,
-  maxResults,
-  onMaxResultsChange,
   externalTopic,
   selectedTrend,
   selectedSearchQuery,
@@ -99,7 +97,7 @@ export function InputForm({
       user_topic: trimmedTopic,
       selected_trend: selectedTrend || null,
       search_query: useTrendQuery ? selectedSearchQuery : null,
-      max_results: maxResults,
+      max_results: FIXED_MAX_RESULTS,
     });
   };
 
@@ -293,22 +291,6 @@ export function InputForm({
               />
             </div>
           )}
-
-          <div className="field">
-            <div className="field-label-row">
-              <label htmlFor="maxResults">추천 유튜브 영상 수</label>
-              <span className="field-hint">최대 5개</span>
-            </div>
-            <select
-              id="maxResults"
-              value={maxResults}
-              onChange={(e) => onMaxResultsChange(Number(e.target.value))}
-            >
-              <option value={3}>3개</option>
-              <option value={4}>4개</option>
-              <option value={5}>5개</option>
-            </select>
-          </div>
         </div>
 
         {missingGuide && (

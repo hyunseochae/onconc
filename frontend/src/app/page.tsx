@@ -49,7 +49,6 @@ export default function HomePage() {
   const [targetGender, setTargetGender] = useState<TargetGender>("all");
   const [benchmarkCreatorInput, setBenchmarkCreatorInput] = useState("");
   const [userTopicInput, setUserTopicInput] = useState("");
-  const [maxResultsInput, setMaxResultsInput] = useState(4);
 
   const [lastTrendRequest, setLastTrendRequest] = useState<TotalTrendRequest | null>(null);
   const [loadingTrends, setLoadingTrends] = useState(false);
@@ -92,7 +91,6 @@ export default function HomePage() {
     setTargetGender("all");
     setBenchmarkCreatorInput("");
     setUserTopicInput("");
-    setMaxResultsInput(4);
     setLastTrendRequest(null);
     setLoadingTrends(false);
     setTotalTrends(null);
@@ -167,7 +165,7 @@ export default function HomePage() {
       user_topic: item.keyword,
       selected_trend: item.keyword,
       search_query: item.search_query || null,
-      max_results: maxResultsInput,
+      max_results: 4,
     });
   };
 
@@ -366,8 +364,6 @@ export default function HomePage() {
             onBenchmarkCreatorChange={setBenchmarkCreatorInput}
             userTopic={userTopicInput}
             onUserTopicChange={setUserTopicInput}
-            maxResults={maxResultsInput}
-            onMaxResultsChange={setMaxResultsInput}
             externalTopic={appliedTopic}
             selectedTrend={selectedTrend}
             selectedSearchQuery={selectedSearchQuery}
