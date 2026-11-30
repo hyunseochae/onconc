@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { AnalysisProgress } from "@/components/AnalysisProgress";
 import { AnalysisSummaryCard } from "@/components/AnalysisSummaryCard";
 import { DetailedReportPanel } from "@/components/DetailedReportPanel";
-import { InputForm, type TargetGender } from "@/components/InputForm";
+import { InputForm, type EntryPath, type TargetGender } from "@/components/InputForm";
 import { RiskReportPanel } from "@/components/RiskReportPanel";
 import { ScriptResultPanel } from "@/components/ScriptResultPanel";
 import { TotalTrendPanel } from "@/components/TotalTrendPanel";
@@ -23,18 +23,25 @@ import type {
   VideoFormat,
 } from "@/types/api";
 
-type WizardStep = "input" | "trends" | "videos" | "analysis";
+type WizardStep = "start" | "input" | "trends" | "videos" | "analysis";
 type ResultTab = "script" | "final" | "risk" | "detail";
 
-const WIZARD_STEPS: Array<{ id: WizardStep; num: number; label: string }> = [
+const TREND_WIZARD_STEPS: Array<{ id: Exclude<WizardStep, "start">; num: number; label: string }> = [
   { id: "input", num: 1, label: "기획 설정" },
   { id: "trends", num: 2, label: "트렌드 추천" },
   { id: "videos", num: 3, label: "레퍼런스 영상" },
   { id: "analysis", num: 4, label: "분석 · 리포트" },
 ];
 
+const DIRECT_WIZARD_STEPS: Array<{ id: Exclude<WizardStep, "start">; num: number; label: string }> = [
+  { id: "input", num: 1, label: "기획 설정" },
+  { id: "videos", num: 2, label: "레퍼런스 영상" },
+  { id: "analysis", num: 3, label: "분석 · 리포트" },
+];
+
 export default function HomePage() {
-  const [currentStep, setCurrentStep] = useState<WizardStep>("input");
+  const [entryPath, setEntryPath] = useState<EntryPath | null>(null);
+  const [currentStep, setCurrentStep] = useState<WizardStep>("start");
 
   // 입력부 상태(초기 진입 및 새 기획 시작 모두 미선택 상태)
   const [videoFormat, setVideoFormat] = useState<VideoFormat | null>(null);
@@ -71,8 +78,15 @@ export default function HomePage() {
     }
   };
 
+  const handleChooseEntryPath = (path: EntryPath) => {
+    setErrorMessage(null);
+    setEntryPath(path);
+    goToStep("input");
+  };
+
   const handleStartNewPlan = () => {
     abortRef.current?.abort();
+    setEntryPath(null);
     setVideoFormat(null);
     setCategoryInput("");
     setTargetGender("all");
@@ -95,7 +109,7 @@ export default function HomePage() {
     setRiskReport(null);
     setActiveTab("script");
     setErrorMessage(null);
-    goToStep("input");
+    goToStep("start");
   };
 
   const handleDiscoverTrends = async (request: TotalTrendRequest) => {
@@ -206,8 +220,11 @@ export default function HomePage() {
   const category = lastRequest?.category || totalTrends?.category || categoryInput || "미지정";
   const userTopic = lastRequest?.user_topic || selectedTrend || userTopicInput.trim() || null;
 
+  const activeWizardSteps = entryPath === "direct" ? DIRECT_WIZARD_STEPS : TREND_WIZARD_STEPS;
+
   const isStepAvailable = (step: WizardStep): boolean => {
-    if (step === "input") return true;
+    if (step === "start") return true;
+    if (step === "input") return Boolean(entryPath);
     if (step === "trends") return Boolean(totalTrends || loadingTrends);
     if (step === "videos") return Boolean(recommendation || recommending);
     if (step === "analysis") return Boolean(status || analysisReport || riskReport || analyzing);
@@ -233,32 +250,31 @@ export default function HomePage() {
         <p>트렌드 탐색부터 영상 분석, 대본과 리스크 진단까지—크리에이터를 위한 AI 기획 스튜디오.</p>
       </header>
 
-      {/* 상단 단계 네비게이션 */}
-      <nav className="wizard-stepper" aria-label="진행 단계 이동">
-        {WIZARD_STEPS.map((step) => {
-          const active = currentStep === step.id;
-          const available = isStepAvailable(step.id);
-          const completed = isStepCompleted(step.id);
-          const skipped =
-            step.id === "trends" &&
-            !totalTrends &&
-            !loadingTrends &&
-            Boolean(recommendation || recommending || analysisReport || status);
-          return (
-            <button
-              key={step.id}
-              type="button"
-              className={`wizard-step ${active ? "active" : ""} ${completed ? "completed" : ""} ${skipped ? "skipped" : ""}`}
-              disabled={!available}
-              onClick={() => available && goToStep(step.id)}
-            >
-              <span className="wizard-step-num">{completed && !active ? "✓" : skipped ? "–" : step.num}</span>
-              <span className="wizard-step-label">{step.label}</span>
-              {skipped && <span className="wizard-step-skip">건너뜀</span>}
-            </button>
-          );
-        })}
-      </nav>
+      {/* 경로 선택 후에만 해당 파이프라인에 맞는 상단 단계 네비게이션 표시 */}
+      {currentStep !== "start" && entryPath && (
+        <nav
+          className={`wizard-stepper ${entryPath === "direct" ? "wizard-stepper-three" : ""}`}
+          aria-label="진행 단계 이동"
+        >
+          {activeWizardSteps.map((step) => {
+            const active = currentStep === step.id;
+            const available = isStepAvailable(step.id);
+            const completed = isStepCompleted(step.id);
+            return (
+              <button
+                key={step.id}
+                type="button"
+                className={`wizard-step ${active ? "active" : ""} ${completed ? "completed" : ""}`}
+                disabled={!available}
+                onClick={() => available && goToStep(step.id)}
+              >
+                <span className="wizard-step-num">{completed && !active ? "✓" : step.num}</span>
+                <span className="wizard-step-label">{step.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
       {errorMessage && (
         <div className="error-banner" role="alert">
@@ -266,29 +282,99 @@ export default function HomePage() {
         </div>
       )}
 
+      {/* 시작 화면: 파이프라인 선택 (기획 설정 진입 전) */}
+      {currentStep === "start" && (
+        <section className="card start-choice-card">
+          <div className="start-choice-header">
+            <span className="report-kicker">시작 방식 선택</span>
+            <h2>어떻게 기획을 시작할까요?</h2>
+            <p className="muted">
+              현재 상황에 맞는 경로를 선택하면 필요한 단계만 깔끔하게 안내해 드립니다.
+            </p>
+          </div>
+
+          <div className="start-choice-grid">
+            <button
+              type="button"
+              className="start-choice-btn"
+              onClick={() => handleChooseEntryPath("trend")}
+            >
+              <span className="start-choice-badge">Total Trend Agent · 4단계</span>
+              <h3>지금 뜨는 주제 찾기</h3>
+              <p className="start-choice-desc">주제가 아직 없어요. 추천받을래요.</p>
+              <div className="start-choice-flow">
+                <span>기획 설정</span>
+                <span>→</span>
+                <span>트렌드 추천</span>
+                <span>→</span>
+                <span>레퍼런스 영상</span>
+                <span>→</span>
+                <span>분석 · 리포트</span>
+              </div>
+              <span className="start-choice-cta">트렌드부터 추천받기 →</span>
+            </button>
+
+            <button
+              type="button"
+              className="start-choice-btn"
+              onClick={() => handleChooseEntryPath("direct")}
+            >
+              <span className="start-choice-badge">YouTube Trend Agent · 3단계</span>
+              <h3>벤치마킹 유튜브 영상 바로 찾기</h3>
+              <p className="start-choice-desc">저는 벤치마킹하고 싶은 주제가 있어요.</p>
+              <div className="start-choice-flow">
+                <span>기획 설정</span>
+                <span>→</span>
+                <span>레퍼런스 영상</span>
+                <span>→</span>
+                <span>분석 · 리포트</span>
+              </div>
+              <span className="start-choice-cta">주제 입력하고 영상 찾기 →</span>
+            </button>
+          </div>
+        </section>
+      )}
+
       {/* 페이지 1: 기획 설정 */}
-      {currentStep === "input" && (
-        <InputForm
-          loadingTrends={loadingTrends}
-          loadingRecommend={recommending}
-          videoFormat={videoFormat}
-          onFormatChange={setVideoFormat}
-          category={categoryInput}
-          onCategoryChange={setCategoryInput}
-          targetGender={targetGender}
-          onTargetGenderChange={setTargetGender}
-          benchmarkCreator={benchmarkCreatorInput}
-          onBenchmarkCreatorChange={setBenchmarkCreatorInput}
-          userTopic={userTopicInput}
-          onUserTopicChange={setUserTopicInput}
-          maxResults={maxResultsInput}
-          onMaxResultsChange={setMaxResultsInput}
-          externalTopic={appliedTopic}
-          selectedTrend={selectedTrend}
-          selectedSearchQuery={selectedSearchQuery}
-          onDiscoverTrends={handleDiscoverTrends}
-          onSubmit={handleRecommend}
-        />
+      {currentStep === "input" && entryPath && (
+        <>
+          <div className="page-nav-bar">
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => goToStep("start")}>
+              ← 시작 화면으로 (경로 변경)
+            </button>
+            <span className="page-context-pill">
+              {entryPath === "trend"
+                ? "지금 뜨는 주제 찾기 · 4단계 경로"
+                : "벤치마킹 유튜브 영상 바로 찾기 · 3단계 경로"}
+            </span>
+          </div>
+          <InputForm
+            entryPath={entryPath}
+            onSwitchPath={(nextPath) => {
+              setEntryPath(nextPath);
+              setErrorMessage(null);
+            }}
+            loadingTrends={loadingTrends}
+            loadingRecommend={recommending}
+            videoFormat={videoFormat}
+            onFormatChange={setVideoFormat}
+            category={categoryInput}
+            onCategoryChange={setCategoryInput}
+            targetGender={targetGender}
+            onTargetGenderChange={setTargetGender}
+            benchmarkCreator={benchmarkCreatorInput}
+            onBenchmarkCreatorChange={setBenchmarkCreatorInput}
+            userTopic={userTopicInput}
+            onUserTopicChange={setUserTopicInput}
+            maxResults={maxResultsInput}
+            onMaxResultsChange={setMaxResultsInput}
+            externalTopic={appliedTopic}
+            selectedTrend={selectedTrend}
+            selectedSearchQuery={selectedSearchQuery}
+            onDiscoverTrends={handleDiscoverTrends}
+            onSubmit={handleRecommend}
+          />
+        </>
       )}
 
       {/* 페이지 2: Total Trend 추천 */}
