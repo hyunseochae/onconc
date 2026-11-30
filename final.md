@@ -5,7 +5,7 @@
 > - **서비스명:** VibeCast (`Onconc`)
 > - **기술 스택:** FastAPI · LangGraph · OpenAI `gpt-6-luna` (LLM/VLM) · OpenAI `whisper-1` (STT) · YouTube Data API v3 · yt-dlp · PySceneDetect · OpenCV · ReportLab PDF · Next.js 15 (App Router + TypeScript) · Docker Compose
 > - **운영 배포:** Ubuntu 서버 단일 `8000`번 포트(`frontend 8000->3000`, `backend` 내부 격리 `backend:8000`)
-> - **자동화 테스트:** `pytest` **38/38 통과**, TypeScript `tsc --noEmit` & 프로덕션 `next build` 통과
+> - **자동화 테스트:** `pytest` **39/39 통과**, TypeScript `tsc --noEmit` & 프로덕션 `next build` 통과
 
 ---
 
@@ -61,7 +61,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | **1. 사용자 진입 & 파이프라인** | 한 페이지 세로 스크롤 1~7단계 단일 폼 | **2-Path 시작 화면** (`지금 뜨는 주제 찾기` 4단계 vs `벤치마킹 영상 바로 찾기` 3단계) + 페이지 전환 위자드 | 주제가 없는 사용자와 이미 벤치마킹 주제가 있는 사용자의 파이프라인이 완전히 달라 혼란을 제거 |
 | **2. 트렌드 탐색 구조** | 단일 `Trend Agent`가 카테고리 급상승 영상만 추천 | **`Total Trend Agent`**(실시간 4종 신호 → 주제·검색어 도출) + **`YouTube Trend Agent`**(영상 선별) 2단 분리 | 막연한 카테고리만 넣었을 때 시장·뉴스·검색 흐름 근거를 먼저 보고 주제를 고르는 과정이 필요 |
-| **3. 입력 인터페이스** | 카테고리 + 크리에이터 + 자유 주제 텍스트 + 추천 수 선택 | `Short-form` 기본 포맷 + 10개 빠른 카테고리(`게임` 포함) + **카테고리별 고정 중분류(선택)** + 패션/뷰티 조건부 성별 필터 + **추천 수 4개 고정 (2×2 그리드)** | 입력 피로를 줄이고 4개 카드가 가장 안정적인 2×2 대칭 레이아웃을 형성 |
+| **3. 입력 인터페이스** | 카테고리 + 크리에이터 + 자유 주제 텍스트 + 추천 수 선택 | `Short-form` 기본 포맷 + 10개 빠른 카테고리(`게임` 포함) + **카테고리별 고정 중분류(선택)** + 패션/뷰티 조건부 성별 필터 + **벤치마킹 크리에이터 경로 `포맷 → 크리에이터 → 카테고리(선택)` 재배치** + **추천 수 4개 고정 (2×2 그리드)** | 입력 피로를 줄이고, 크리에이터만 알고 있는 경우 카테고리 없이 바로 검색 가능하며 4개 카드가 안정적인 2×2 대칭 레이아웃을 형성 |
 | **4. 레퍼런스 영상 선별** | YouTube 단일 검색 + 텍스트 기반 추천 | **2-트랙 병렬 검색** + **4계층 오리지널 크리에이터 필터**(재업로드·TTS·쿠팡팜·공장형 채널 차단, 구독자 규모별 떡상 지수 보정, **전 카테고리 썸네일 VLM 검증**, 부족분 자동 보강) | 소규모 AI TTS 짜깁기 쇼츠가 `조회수/구독자` 역설로 최상위에 오르는 문제를 해결 |
 | **5. 키프레임 & VLM 예산** | 영상 길이 무관 **최대 24장** 추출, **VLM 최대 2회 × 10장**(롱폼 16장), 최대 20분 | **초고밀도 길이 비례 추출(약 5초당 1장: 숏츠 24장 · 10분 120장 · 15분+ 최대 180장)** + **VLM 병렬 전량 분석(최대 12회 × 15장)** + 최대 60분 지원 | 10~30분 롱폼에서 24장은 38~75초당 1장꼴로 중간 장면·화면 자막이 대거 누락되는 한계 극복 |
 | **6. Analysis 실행 방식** | LangGraph `create_react_agent` 6턴 직렬 툴콜링 (~160초 소요) | **4종 전처리 병렬 실행(`ThreadPoolExecutor`)** + 경량 구조화 출력(`_AnalysisLLMOutput`) + JSON 캐싱 (**~42초, 약 4배 단축**) | ReAct 직렬 왕복과 LLM의 정적 키프레임 JSON 재출력 토큰 낭비를 제거 |
@@ -180,11 +180,41 @@ flowchart LR
 
 ---
 
-## 6. 검증 결과 & 발표 라이브 데모 추천 흐름
+## 6. 프로젝트의 한계점 및 향후 확장 방안 (Instagram Reels 확장 로드맵)
+
+### 현재 프로젝트의 핵심 한계: 플랫폼이 YouTube로 한정
+현재 VibeCast는 **YouTube(Shorts · Long-form)**에 최적화되어 있습니다. 그러나 실제 숏폼 크리에이터 시장은 YouTube Shorts와 **Instagram Reels(인스타그램 릴스)**를 동시에 운영하며 교차 벤치마킹하는 경우가 많기 때문에, 플랫폼이 YouTube 단일 채널로 한정되어 있다는 점이 가장 큰 한계입니다.
+
+### 이번 버전에서 Instagram을 구현하지 못한 이유 (기술적 · 정책적 제약)
+
+| 제약 영역 | YouTube (현재 구현 가능) | Instagram (이번 버전 미구현 사유) |
+| :--- | :--- | :--- |
+| **1. 공식 API 공개 탐색 범위** | **YouTube Data API v3**는 API 키만으로 공개 키워드 검색(`/search`), 지역별 인기 차트, 타 채널 영상·조회수·좋아요·댓글 수집을 합법적·즉시 지원 | **Meta Instagram Graph API**는 **본인 소유의 Business/Creator 계정** + 연결된 Facebook Page + App Review 심사 승인을 전제로 하며, **타인의 공개 릴스 키워드 검색·인기 랭킹·조회수/댓글 대량 조회를 공식적으로 제공하지 않음** (해시태그 API도 7일간 30개 제한 및 조회수 미제공) |
+| **2. 비공식 크롤링 · 영상 다운로드 리스크** | `yt-dlp`로 공개 저해상도 스트림 안정 확보 가능 | 비공식 스크래핑 시 로그인 세션 쿠키 필수, 빈번한 IP 차단·계정 정지·Anti-bot 검증으로 서비스 안정성을 보장할 수 없으며 **Meta 이용약관(ToS) 위반 소지**가 큼 |
+| **3. 자막/대사 전처리 비용·속도** | `youtube-transcript-api`로 1~2초 내 공식·자동 자막 확보 후 없을 때만 Whisper STT 실행 | 공식 자막 트랙 API가 없어 **모든 릴스에 대해 100% 영상 다운로드 + Whisper STT**가 필수 → 응답 지연 및 STT 비용 급증 |
+
+> **설계 판단:** 비공식 크롤러로 불안정하고 약관 위반 소지가 있는 기능을 억지로 넣기보다, 공식 API 기반으로 **100% 합법적이고 재현 가능한 YouTube E2E 파이프라인**을 완성하는 데 집중했습니다.
+
+### 단계별 개선 및 Instagram 확장 방안
+
+핵심 분석 코어인 **`Analysis Agent`(키프레임 추출 · 병렬 VLM · Whisper STT), `Risk Agent`, `Shooting Script Agent`는 이미 YouTube에 종속되지 않은 미디어 독립 구조**로 설계되어 있어, 수집 계층만 확장하면 아래 3단계로 매끄럽게 확장할 수 있습니다.
+
+1. **Phase 1 — 사용자 직접 업로드 & 본인 계정 Meta OAuth 연동 (즉시 실현 가능 · 100% 합법)**
+   - 크리에이터가 직접 보유한 릴스/숏폼 영상(`.mp4`) 업로드 모드를 추가하거나, **Meta 공식 OAuth 로그인**으로 본인 Business/Creator 계정의 릴스 및 인사이트(재생·도달·저장·공유 수)를 합법적으로 연동합니다.
+   - 기존 `media_pipeline.py`(OpenCV 키프레임) + `stt_service.py`(Whisper) + `vlm_service.py`(`gpt-6-luna`) + `Risk Agent`를 **그대로 100% 재사용**해 자사 릴스 성과 진단과 업로드 전 리스크 검수를 즉시 제공할 수 있습니다.
+2. **Phase 2 — 플랫폼 어댑터 패턴 추상화 & 합법적 서드파티 크리에이터 데이터 API 연동**
+   - 수집 계층을 `PlatformAdapter` 인터페이스(`YouTubeAdapter` / `InstagramAdapter` / `TikTokAdapter`)로 추상화해 공통 `VideoCandidate` 스키마로 정규화합니다.
+   - Instagram 타인 릴스 트렌드·레퍼런스 탐색은 Meta Marketing Partner 등 **약관 준수 서드파티 크리에이터 데이터 API**를 `Total Trend Agent`와 `Discovery` 계층에 플러그인 방식으로 연결해 서비스 안정성과 법적 안전성을 동시에 확보합니다.
+3. **Phase 3 — 크로스 플랫폼 원소스 멀티유즈(OSMU) 변환 에이전트**
+   - YouTube에서 검증된 레퍼런스 1건을 분석한 `AnalysisReport`를 바탕으로, `Shooting Script Agent`가 **YouTube Shorts용**(검색 키워드·구독 전환 중심)과 **Instagram Reels용**(초반 3초 무음 시각 훅·저장/공유/댓글 DM 유도 캡션 중심) 촬영 대본·스토리보드를 동시에 출력하도록 확장합니다.
+
+---
+
+## 7. 검증 결과 & 발표 라이브 데모 추천 흐름
 
 ### 검증 현황
-- **백엔드 단위/통합 테스트:** `pytest -v backend/tests` → **38/38 통과**
-  - 전처리/초고밀도 적응형 키프레임, 분석 정규화·오타 교정, VLM 예산 통제, Total Trend 4종 신호·성별/카테고리 분리, YouTube Trend 4계층 오리지널 필터·부족분 자동 보강, Risk 교차 검증, Shooting Script & 한글 PDF 렌더링
+- **백엔드 단위/통합 테스트:** `pytest -v backend/tests` → **39/39 통과**
+  - 전처리/초고밀도 적응형 키프레임, 분석 정규화·오타 교정, VLM 예산 통제, Total Trend 4종 신호·성별/카테고리 분리, YouTube Trend 4계층 오리지널 필터·부족분 자동 보강·카테고리 생략 크리에이터 추천, Risk 교차 검증, Shooting Script & 한글 PDF 렌더링
 - **프론트엔드 검증:** `tsc --noEmit` 및 Docker 프로덕션 `next build` 통과
 - **실서버 검증:** Ubuntu 서버 `onconc-backend-1`(`healthy`) + `onconc-frontend-1`(`:8000`) 라이브 E2E 동작 확인
 

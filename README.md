@@ -281,7 +281,14 @@ docker compose up -d --build
   3. `1. 상세 리포트` 내 `원본 영상 전개 분석`을 기본 접힘 상태(`펼쳐보기 ▾` / `접기 ▴`)로 두고, 레퍼런스 포맷 배지를 `Short-form` / `Long-form`으로 통일하며, 트렌드 카드의 불필요한 `내 주제에 적용` 버튼을 제거했습니다.
 - **해결:** `frontend/src/components/StoryboardPanel.tsx`를 신설하고 `frontend/src/{app/page.tsx,components/AnalysisSummaryCard.tsx,components/DetailedReportPanel.tsx,components/ScriptResultPanel.tsx,components/RiskReportPanel.tsx,components/TotalTrendPanel.tsx,components/VideoRecommendList.tsx}`를 수정해 실서버 배포를 완료했습니다.
 
-> 발표 및 프로젝트 전체 아키텍처·에이전트별 상세 정리는 [final.md](./final.md)를 참고하세요.
+### 24. 벤치마킹 크리에이터 경로 입력 순서 재배치 및 콘텐츠 카테고리 선택 사항화
+- **원인:** 벤치마킹할 크리에이터 채널명이 이미 명확한 경로에서도 `콘텐츠 카테고리`가 필수 입력으로 묶여 있었고, 백엔드 `RecommendRequest`·`validate_content_input`·`AnalyzeRequest` 모두 `category` 필수(`min_length=1`)를 강제해 카테고리 없이 크리에이터만 검색하면 `422` 오류가 발생했습니다.
+- **해결 방안:**
+  1. 벤치마킹 크리에이터 경로(`direct`)의 기획 설정 입력 순서를 **`제작 포맷` → `벤치마킹 크리에이터` → `콘텐츠 카테고리(선택)`**로 재배치하고, 카테고리를 비워도 `제작 포맷 + 크리에이터` 입력이 유효하면 즉시 검색 버튼이 활성화되도록 프론트 검증을 수정합니다.
+  2. 프론트엔드는 카테고리를 고른 경우에만 `category` 필드를 요청에 포함하고, 백엔드 `RecommendRequest`·`validate_content_input`·`run_trend_agent`·`AnalyzeRequest`가 `category` 생략 요청을 정상 처리하도록 확장합니다.
+- **해결:** `backend/schemas/{discovery,analysis}.py`, `backend/app/routes/recommend.py`, `backend/agents/{total_trend,trend}/agent.py`, `backend/tests/test_trend_originality.py`, `frontend/src/{types/api.ts,components/InputForm.tsx,app/page.tsx}`를 수정해 `pytest` **39/39 통과** 및 실서버 카테고리 생략 크리에이터 추천(`POST /api/recommend` `200 OK`, `ITSub잇섭` 4/4 반환) 라이브 검증까지 완료했습니다.
+
+> 발표 및 프로젝트 전체 아키텍처·에이전트별 상세·한계점 및 확장 방안은 [final.md](./final.md)를 참고하세요.
 
 
 
