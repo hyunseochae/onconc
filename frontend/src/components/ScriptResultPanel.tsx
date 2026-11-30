@@ -105,7 +105,7 @@ export function ScriptResultPanel({ report, category, userTopic, trendKeywords =
     <section className="card result-panel">
       <div className="card-title">
         <div>
-          <h2>1. 대본 초안</h2>
+          <h2>3. 대본 초안</h2>
           <p className="muted">새 대본을 생성하지 않고, 선택한 원본 영상의 장면 구성과 추출된 대사를 보여줍니다.</p>
         </div>
         <span className="badge badge-neutral">원본 분석 기준</span>

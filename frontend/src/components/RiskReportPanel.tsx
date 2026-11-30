@@ -29,9 +29,9 @@ const SOURCE_LABEL: Record<string, string> = {
 
 export function RiskReportPanel({ report }: RiskReportPanelProps) {
   return (
-    <section className="card">
+    <section className="card result-panel">
       <div className="card-title">
-        <div><h2>3. 리스크 진단 리포트</h2><p className="muted">선택한 원본 영상에서 확인된 위험 신호와 근거를 정리합니다.</p></div>
+        <div><h2>4. 리스크 진단 리포트</h2><p className="muted">선택한 원본 영상에서 확인된 위험 신호와 근거를 정리합니다.</p></div>
         <span className={`badge badge-${report.risk_level}`}>
           {LEVEL_LABEL[report.risk_level]}
         </span>

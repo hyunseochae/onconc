@@ -15,7 +15,7 @@ export function DetailedReportPanel({ report }: { report: AnalysisReport }) {
     : report.keyframes.slice(0, INITIAL_KEYFRAME_PREVIEW);
 
   return <section className="card result-panel detail-report">
-    <div className="card-title"><div><h2>4. 상세 리포트</h2><p className="muted">Analysis Agent가 원본 영상에서 확인한 자막·장면·키프레임 근거를 자세히 봅니다.</p></div><span className="badge badge-neutral">분석 원자료</span></div>
+    <div className="card-title"><div><h2>1. 상세 리포트</h2><p className="muted">Analysis Agent가 원본 영상에서 확인한 자막·장면·키프레임 근거를 자세히 봅니다.</p></div><span className="badge badge-neutral">분석 원자료</span></div>
 
     <div className="agent-output-steps"><article><span>1</span><div><b>Analysis Agent</b><p>원본 자막·댓글·키프레임을 수집해 훅, 구간별 전개와 편집 패턴을 분석</p></div></article><article><span>2</span><div><b>Script Agent</b><p>추출된 원본 대사와 분석 장면을 바탕으로 스토리보드와 촬영 대본을 구성</p></div></article><article><span>3</span><div><b>Risk Agent</b><p>원본 영상의 위험 신호와 근거 프레임을 점검</p></div></article></div>
 

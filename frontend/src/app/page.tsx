@@ -7,6 +7,7 @@ import { DetailedReportPanel } from "@/components/DetailedReportPanel";
 import { InputForm, type EntryPath, type TargetGender } from "@/components/InputForm";
 import { RiskReportPanel } from "@/components/RiskReportPanel";
 import { ScriptResultPanel } from "@/components/ScriptResultPanel";
+import { StoryboardPanel } from "@/components/StoryboardPanel";
 import { TotalTrendPanel } from "@/components/TotalTrendPanel";
 import { VideoRecommendList } from "@/components/VideoRecommendList";
 import { fetchRecommendations, fetchTotalTrends, streamAnalysis } from "@/lib/api";
@@ -24,7 +25,7 @@ import type {
 } from "@/types/api";
 
 type WizardStep = "start" | "input" | "trends" | "videos" | "analysis";
-type ResultTab = "script" | "final" | "risk" | "detail";
+type ResultTab = "detail" | "storyboard" | "script" | "risk";
 
 const TREND_WIZARD_STEPS: Array<{ id: Exclude<WizardStep, "start">; num: number; label: string }> = [
   { id: "input", num: 1, label: "기획 설정" },
@@ -67,7 +68,7 @@ export default function HomePage() {
   const [status, setStatus] = useState<AnalysisStatusEvent | null>(null);
   const [analysisReport, setAnalysisReport] = useState<AnalysisReport | null>(null);
   const [riskReport, setRiskReport] = useState<RiskReport | null>(null);
-  const [activeTab, setActiveTab] = useState<ResultTab>("script");
+  const [activeTab, setActiveTab] = useState<ResultTab>("detail");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -107,7 +108,7 @@ export default function HomePage() {
     setStatus(null);
     setAnalysisReport(null);
     setRiskReport(null);
-    setActiveTab("script");
+    setActiveTab("detail");
     setErrorMessage(null);
     goToStep("start");
   };
@@ -135,7 +136,7 @@ export default function HomePage() {
     setStatus(null);
     setAnalysisReport(null);
     setRiskReport(null);
-    setActiveTab("script");
+    setActiveTab("detail");
     goToStep("videos");
     try {
       setRecommendation(await fetchRecommendations(request));
@@ -182,7 +183,7 @@ export default function HomePage() {
     setAnalyzing(true);
     setAnalysisReport(null);
     setRiskReport(null);
-    setActiveTab("script");
+    setActiveTab("detail");
     setStatus({ job_id: "", step: "queued", progress: 5, message: "분석 서버에 연결하는 중입니다..." });
     goToStep("analysis");
     try {
@@ -197,7 +198,7 @@ export default function HomePage() {
           onStatus: setStatus,
           onAnalysis: (report) => {
             setAnalysisReport(report);
-            setActiveTab("script");
+            setActiveTab("detail");
           },
           onRisk: setRiskReport,
           onComplete: () => setAnalyzing(false),
@@ -493,7 +494,7 @@ export default function HomePage() {
             </button>
           </div>
 
-          {status && (
+          {status && status.step !== "done" && status.progress < 100 && (
             <AnalysisProgress
               status={status}
               hasAnalysis={Boolean(analysisReport)}
@@ -504,13 +505,22 @@ export default function HomePage() {
 
           {hasDeliverable && (
             <>
+              {analysisReport && (
+                <AnalysisSummaryCard
+                  report={analysisReport}
+                  selectedVideo={selectedVideo}
+                  category={category}
+                  userTopic={userTopic}
+                />
+              )}
+
               <nav className="result-tabs result-tabs-four" aria-label="분석 결과 화면 선택">
                 {(
                   [
-                    ["script", "1. 대본 초안"],
-                    ["final", "2. 최종 리포트"],
-                    ["risk", "3. 리스크 진단"],
-                    ["detail", "4. 상세 리포트"],
+                    ["detail", "1. 상세 리포트"],
+                    ["storyboard", "2. 스토리보드"],
+                    ["script", "3. 대본 초안"],
+                    ["risk", "4. 리스크 진단"],
                   ] as [ResultTab, string][]
                 ).map(([id, label]) => (
                   <button
@@ -523,16 +533,11 @@ export default function HomePage() {
                   </button>
                 ))}
               </nav>
-              {analysisReport && activeTab === "script" && (
-                <ScriptResultPanel
-                  report={analysisReport}
-                  category={category}
-                  userTopic={userTopic}
-                  trendKeywords={selectedVideo?.trend_keywords}
-                />
-              )}
-              {analysisReport && activeTab === "final" && (
-                <AnalysisSummaryCard
+
+              {analysisReport && activeTab === "detail" && <DetailedReportPanel report={analysisReport} />}
+
+              {analysisReport && activeTab === "storyboard" && (
+                <StoryboardPanel
                   report={analysisReport}
                   selectedVideo={selectedVideo}
                   category={category}
@@ -541,18 +546,27 @@ export default function HomePage() {
                   riskReport={riskReport}
                 />
               )}
+
+              {analysisReport && activeTab === "script" && (
+                <ScriptResultPanel
+                  report={analysisReport}
+                  category={category}
+                  userTopic={userTopic}
+                  trendKeywords={selectedVideo?.trend_keywords}
+                />
+              )}
+
               {activeTab === "risk" &&
                 (riskReport ? (
                   <RiskReportPanel report={riskReport} />
                 ) : (
-                  <section className="card">
-                    <h2>3. 리스크 진단</h2>
+                  <section className="card result-panel">
+                    <h2>4. 리스크 진단</h2>
                     <p className="muted">
                       원본 영상 위험 요소를 점검 중입니다. 분석이 끝나면 근거와 수정 권고를 보여드려요.
                     </p>
                   </section>
                 ))}
-              {analysisReport && activeTab === "detail" && <DetailedReportPanel report={analysisReport} />}
             </>
           )}
         </>
